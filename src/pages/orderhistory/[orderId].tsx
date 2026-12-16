@@ -190,7 +190,12 @@ function OrderDetailsPage() {
               Payment Confirmation
             </Typography>
             <Paper sx={{ p: 3, borderRadius: 2, boxShadow: 3 }}>
-              <Typography variant="h6" gutterBottom>Your Total: Kes {order.total_amount}</Typography>
+              <Typography variant="h6" gutterBottom>Your Total: Kes {Number(order.total_amount).toLocaleString()}</Typography>
+              {Number((order as any).discount_amount || 0) > 0 && (
+                <Typography variant="body2" sx={{ color: "#047857", fontWeight: 700, mb: 1 }}>
+                  {(order as any).discount_label || "Return Client Discount"}: - Kes {Number((order as any).discount_amount).toLocaleString()}
+                </Typography>
+              )}
               <Typography variant="h6" gutterBottom sx={{ mt: 2 }}>Company Payment Details:</Typography>
               {companyDataLoading ? (
                 <Typography>Loading payment details...</Typography>

@@ -11,6 +11,7 @@ import {
   useGetOrderByIdQuery,
   useGetPickupLocationsQuery,
   useGetDeliveryLocationsQuery,
+  useCheckReturnClientDiscountMutation,
 } from "@/Api/services";
 import { GuestOrderResponse } from "@/Types";
 import Cookies from "js-cookie";
@@ -285,7 +286,9 @@ const OrderSuccessScreen = ({
   }, [cartData]);
 
   const deliveryFee = formData?.deliveryFee || 0;
-  const orderTotal = itemsSubtotal + deliveryFee;
+  const discountAmount = Number(formData?.discountAmount || 0);
+  const discountLabel = formData?.discountLabel || "Return Client Discount";
+  const orderTotal = Math.max(0, itemsSubtotal - discountAmount) + deliveryFee;
 
   const isPaid = useMemo(() => {
     return paymentStatus === "Paid" || formData?.payment_method !== "mpesa";
@@ -335,7 +338,7 @@ ${cartData?.items?.map((item: any) => {
 }).join("\n")}
 --------------------------------------------------
 Items Subtotal  : Kes ${itemsSubtotal.toLocaleString()}
-Delivery Fee    : ${deliveryFee > 0 ? `Kes ${deliveryFee.toLocaleString()}` : "FREE"}
+${discountAmount > 0 ? `${discountLabel.padEnd(16)}: - Kes ${discountAmount.toLocaleString()}\n` : ""}Delivery Fee    : ${deliveryFee > 0 ? `Kes ${deliveryFee.toLocaleString()}` : "FREE"}
 Order Total     : Kes ${orderTotal.toLocaleString()}
 Amount Paid     : Kes ${amountPaid.toLocaleString()}
 Remaining Bal.  : Kes ${balance.toLocaleString()}
@@ -405,11 +408,17 @@ Remaining Bal.  : Kes ${balance.toLocaleString()}
         <Paper variant="outlined" sx={{ p: 3, mb: 4, borderRadius: "16px", borderColor: "rgba(0,0,0,0.06)", backgroundColor: "#fafafa" }}>
           <Stack spacing={2.5} divider={<Divider />}>
             {/* Financial Details */}
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr 1fr 1fr" }, gap: 2, textAlign: "center", py: 1 }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr 1fr", sm: discountAmount > 0 ? "repeat(5, 1fr)" : "repeat(4, 1fr)" }, gap: 2, textAlign: "center", py: 1 }}>
               <Box>
                 <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>Subtotal</Typography>
                 <Typography variant="body1" sx={{ fontWeight: 700 }}>Kes {itemsSubtotal.toLocaleString()}</Typography>
               </Box>
+              {discountAmount > 0 && (
+                <Box>
+                  <Typography variant="caption" sx={{ color: "#047857", fontWeight: 700, display: "block" }}>{discountLabel}</Typography>
+                  <Typography variant="body1" sx={{ fontWeight: 800, color: "#047857" }}>- Kes {discountAmount.toLocaleString()}</Typography>
+                </Box>
+              )}
               <Box>
                 <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>Delivery Fee</Typography>
                 <Typography variant="body1" sx={{ fontWeight: 700 }}>{deliveryFee > 0 ? `Kes ${deliveryFee.toLocaleString()}` : "FREE"}</Typography>
@@ -606,6 +615,8 @@ const AuthenticatedCheckout = () => {
   const router = useRouter();
   const [checkoutFx, { isLoading }] = useCheckoutCartMutation();
   const [lipaNaMpesaFx] = useLipaNaMpesaMutation();
+  const [checkReturnDiscount] = useCheckReturnClientDiscountMutation();
+  const [returnDiscount, setReturnDiscount] = useState<any | null>(null);
   const [shopname, setShopName] = useState(Cookies.get("shopname") || "techend");
   const theme = useTheme();
   
@@ -762,9 +773,35 @@ const AuthenticatedCheckout = () => {
     return subtotal;
   }, [cart_data]);
 
+  const watchedPhone = watch("phoneNumber");
+
+  useEffect(() => {
+    if (!shopname || itemsSubtotal <= 0) {
+      setReturnDiscount(null);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const authToken = Cookies.get("access");
+        const res = await checkReturnDiscount({
+          company_slug: shopname,
+          phone: watchedPhone || undefined,
+          subtotal: itemsSubtotal,
+          token: authToken || undefined,
+        }).unwrap();
+        setReturnDiscount(res);
+      } catch {
+        setReturnDiscount(null);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [shopname, watchedPhone, itemsSubtotal, checkReturnDiscount]);
+
+  const returnDiscountAmount = returnDiscount?.eligible ? Number(returnDiscount.discount_amount || 0) : 0;
+
   const totalAmount = useMemo(() => {
-    return itemsSubtotal + activeDeliveryFee;
-  }, [itemsSubtotal, activeDeliveryFee]);
+    return Math.max(0, itemsSubtotal - returnDiscountAmount) + activeDeliveryFee;
+  }, [itemsSubtotal, returnDiscountAmount, activeDeliveryFee]);
 
   const onSubmit = async (formData: CheckoutFormData) => {
     try {
@@ -804,8 +841,20 @@ const AuthenticatedCheckout = () => {
         company_name: shopname,
       }).unwrap();
 
+      const appliedDiscountAmount =
+        response?.discount_amount !== undefined
+          ? Number(response.discount_amount)
+          : returnDiscountAmount;
+      const appliedDiscountLabel =
+        response?.discount_label || returnDiscount?.label || "Return Client Discount";
+      const receiptFormData = {
+        ...enrichedFormData,
+        discountAmount: appliedDiscountAmount,
+        discountLabel: appliedDiscountLabel,
+      };
+
       if (formData.payment_method === "mpesa") {
-        setLastSubmittedFormData(enrichedFormData);
+        setLastSubmittedFormData(receiptFormData);
         setLastCartData(cart_data);
         setIsProcessingMpesa(true);
         setMpesaOrderId(response.order_id);
@@ -818,7 +867,7 @@ const AuthenticatedCheckout = () => {
         toast.success("Order Placed Successfully!");
         setSuccessOrder({
           orderId: response.order_id,
-          formData: enrichedFormData,
+          formData: receiptFormData,
           cartData: cart_data,
         });
       }
@@ -1521,6 +1570,29 @@ const AuthenticatedCheckout = () => {
               <Typography sx={{ fontWeight: 700, color: "#18181b" }}>Kes {itemsSubtotal.toLocaleString()}</Typography>
             </Box>
 
+            {returnDiscountAmount > 0 && (
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: "12px",
+                  bgcolor: "rgba(16, 185, 129, 0.08)",
+                  border: "1px solid rgba(16, 185, 129, 0.25)",
+                }}
+              >
+                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700, color: "#047857" }}>
+                    {returnDiscount?.label || "Return Client Discount"}
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 800, color: "#047857" }}>
+                    - Kes {returnDiscountAmount.toLocaleString()}
+                  </Typography>
+                </Box>
+                <Typography variant="caption" sx={{ color: "#065f46", display: "block", mt: 0.25 }}>
+                  Welcome back! Applied automatically to your order.
+                </Typography>
+              </Box>
+            )}
+
             <Box sx={{ display: "flex", justifyContent: "space-between" }}>
               <Typography color="text.secondary">Delivery / Shipping</Typography>
               <Typography sx={{ fontWeight: 700, color: activeDeliveryFee > 0 ? "#18181b" : "#10b981" }}>
@@ -1628,6 +1700,8 @@ const GuestCheckout = () => {
   const { sessionId, refetch, data: cart_data } = useCart();
   const [placeOrderGuest, { isLoading }] = usePlaceOrderGuestMutation();
   const [lipaNaMpesaFx] = useLipaNaMpesaMutation();
+  const [checkReturnDiscount] = useCheckReturnClientDiscountMutation();
+  const [returnDiscount, setReturnDiscount] = useState<any | null>(null);
   const [orderResponse, setOrderResponse] = useState<GuestOrderResponse | null>(null);
   const [shopname, setShopName] = useState(Cookies.get("shopname") || "techend");
 
@@ -1777,9 +1851,37 @@ const GuestCheckout = () => {
     return subtotal;
   }, [cart_data]);
 
+  const guestWatchedEmail = watch("email");
+  const guestWatchedPhone = watch("phoneNumber");
+
+  useEffect(() => {
+    const cleanedEmail = (guestWatchedEmail || "").trim();
+    const cleanedPhone = (guestWatchedPhone || "").trim();
+    if (!shopname || itemsSubtotal <= 0 || (!cleanedEmail && cleanedPhone.replace(/\D/g, "").length < 7)) {
+      setReturnDiscount(null);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await checkReturnDiscount({
+          company_slug: shopname,
+          email: cleanedEmail || undefined,
+          phone: cleanedPhone || undefined,
+          subtotal: itemsSubtotal,
+        }).unwrap();
+        setReturnDiscount(res);
+      } catch {
+        setReturnDiscount(null);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [shopname, guestWatchedEmail, guestWatchedPhone, itemsSubtotal, checkReturnDiscount]);
+
+  const returnDiscountAmount = returnDiscount?.eligible ? Number(returnDiscount.discount_amount || 0) : 0;
+
   const totalAmount = useMemo(() => {
-    return itemsSubtotal + activeDeliveryFee;
-  }, [itemsSubtotal, activeDeliveryFee]);
+    return Math.max(0, itemsSubtotal - returnDiscountAmount) + activeDeliveryFee;
+  }, [itemsSubtotal, returnDiscountAmount, activeDeliveryFee]);
 
   const onSubmit = async (formData: GuestCheckoutFormData) => {
     if (!sessionId) {
@@ -1825,6 +1927,15 @@ const GuestCheckout = () => {
       }).unwrap();
 
       setOrderResponse(response);
+      setLastSubmittedFormData((prev: any) => ({
+        ...(prev || {}),
+        discountAmount:
+          (response as any)?.discount_amount !== undefined
+            ? Number((response as any).discount_amount)
+            : returnDiscountAmount,
+        discountLabel:
+          (response as any)?.discount_label || returnDiscount?.label || "Return Client Discount",
+      }));
       toast.success("Guest order placed successfully!");
       localStorage.removeItem("session_id");
       refetch();
@@ -2558,6 +2669,29 @@ const GuestCheckout = () => {
               <Typography color="text.secondary">Items Subtotal</Typography>
               <Typography sx={{ fontWeight: 700, color: "#18181b" }}>Kes {itemsSubtotal.toLocaleString()}</Typography>
             </Box>
+
+            {returnDiscountAmount > 0 && (
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: "12px",
+                  bgcolor: "rgba(16, 185, 129, 0.08)",
+                  border: "1px solid rgba(16, 185, 129, 0.25)",
+                }}
+              >
+                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700, color: "#047857" }}>
+                    {returnDiscount?.label || "Return Client Discount"}
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 800, color: "#047857" }}>
+                    - Kes {returnDiscountAmount.toLocaleString()}
+                  </Typography>
+                </Box>
+                <Typography variant="caption" sx={{ color: "#065f46", display: "block", mt: 0.25 }}>
+                  Welcome back! Applied automatically to your order.
+                </Typography>
+              </Box>
+            )}
 
             <Box sx={{ display: "flex", justifyContent: "space-between" }}>
               <Typography color="text.secondary">Delivery / Shipping</Typography>
