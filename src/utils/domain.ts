@@ -83,3 +83,24 @@ export const getCustomDomainShop = (hostname?: string): string | null => {
   return null;
 };
 
+/**
+ * Returns the base URL of the SokoJunction marketing/landing site.
+ * Uses NEXT_PUBLIC_LANDING_URL when set, otherwise localhost:3000 in local dev
+ * and https://sokojunction.com in production.
+ */
+export const getLandingUrl = (): string => {
+  if (process.env.NEXT_PUBLIC_LANDING_URL) {
+    return process.env.NEXT_PUBLIC_LANDING_URL.replace(/\/$/, "");
+  }
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host.endsWith(".localhost")) {
+      return "http://localhost:3000";
+    }
+  }
+  return process.env.NODE_ENV === "production"
+    ? "https://sokojunction.com"
+    : "http://localhost:3000";
+};
+
+

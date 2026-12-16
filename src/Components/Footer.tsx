@@ -16,7 +16,7 @@ import React, { useState, useEffect } from "react";
 import { styled } from "@mui/material/styles";
 import { useRouter } from "next/router";
 import { useGetCompanyBySlugQuery } from "@/Api/services";
-import { useIsCustomDomain } from "@/utils/domain";
+import { useIsCustomDomain, getLandingUrl } from "@/utils/domain";
 
 // Social Icons
 import FacebookIcon from "@mui/icons-material/Facebook";
@@ -116,9 +116,16 @@ export default function Footer() {
 
   const [mounted, setMounted] = useState(false);
   const [cookieShop, setCookieShop] = useState<string | null>(null);
+  const [landingUrl, setLandingUrl] = useState<string>(
+    process.env.NEXT_PUBLIC_LANDING_URL?.replace(/\/$/, "") ||
+      (process.env.NODE_ENV === "production"
+        ? "https://sokojunction.com"
+        : "http://localhost:3000")
+  );
 
   useEffect(() => {
     setMounted(true);
+    setLandingUrl(getLandingUrl());
   }, []);
 
   useEffect(() => {
@@ -328,7 +335,7 @@ export default function Footer() {
             <FooterSectionTitle>Navigation</FooterSectionTitle>
             <Stack spacing={0.5}>
               {[
-                { name: "Home", path: "/" },
+                { name: "Home", path: isCustomDomain ? "/" : landingUrl },
                 ...(!isCustomDomain ? [{ name: "Explore Shops", path: "/shops" }] : []),
                 { name: "About Platform", path: "/about" },
                 { name: "Mobile App", path: "/mobile-app" },

@@ -40,7 +40,7 @@ import Cookies from "js-cookie";
 import { useGetCompanyBySlugQuery } from "@/Api/services";
 import { useCart } from "@/contexts/CartContext";
 import { CartMenu } from "./CartMin";
-import { useIsCustomDomain, getCustomDomainShop } from "@/utils/domain";
+import { useIsCustomDomain, getCustomDomainShop, getLandingUrl } from "@/utils/domain";
 
 const AuthDialog = dynamic(() => import("./AuthDialog"), { ssr: false });
 
@@ -229,13 +229,21 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
     };
   }, [router.events, router.query, router.asPath]);
 
+  const handleHomeClick = () => {
+    if (isCustomDomain) {
+      router.push("/");
+    } else if (typeof window !== "undefined") {
+      window.location.href = getLandingUrl();
+    }
+  };
+
   const handleBrandClick = () => {
     if (isCustomDomain) {
       router.push("/");
     } else if (!isDefaultBrandPage && displayShopName && displayShopName.toLowerCase() !== "sokojunction") {
       router.push(`/shop/${displayShopName}`);
-    } else {
-      router.push("/");
+    } else if (typeof window !== "undefined") {
+      window.location.href = getLandingUrl();
     }
   };
 
@@ -246,7 +254,7 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
   };
 
   const navLinks = [
-    { label: "Home", path: "/" },
+    { label: "Home", path: "/", isHome: true },
     { label: "Storefront", path: `/shop/${shopname}` },
     ...(!isCustomDomain ? [{ label: "Explore Shops", path: "/shops" }] : []),
     { label: "About", path: "/about" },
@@ -340,7 +348,7 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
                 return (
                   <Button
                     key={link.path}
-                    onClick={() => router.push(link.path)}
+                    onClick={() => (link.isHome ? handleHomeClick() : router.push(link.path))}
                     sx={{
                       px: 2,
                       py: 0.8,
@@ -766,8 +774,8 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
             <ListItem disablePadding sx={{ mb: 0.5 }}>
               <ListItemButton
                 onClick={() => {
-                  router.push("/");
                   setIsMobileDrawerOpen(false);
+                  handleHomeClick();
                 }}
                 sx={{
                   borderRadius: "12px",

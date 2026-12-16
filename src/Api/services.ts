@@ -361,6 +361,17 @@ export const AuthApi = createApi({
         },
       }),
     }),
+    checkReturnClientDiscount: builder.mutation<
+      any,
+      { company_slug: string; email?: string; phone?: string; subtotal?: number; token?: string }
+    >({
+      query: ({ company_slug, email, phone, subtotal, token }) => ({
+        url: `companies/${company_slug}/return-client-discount/check/`,
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: { email, phone, subtotal },
+      }),
+    }),
   })
 });
 export const {
@@ -398,6 +409,7 @@ export const {
   useGetActiveSubscriptionQuery, // New hook
   useRateProductMutation,
   useGetPlatformStatsQuery,
+  useCheckReturnClientDiscountMutation,
 }: any = AuthApi;
 
 export const getProducts = async (args: { company?: string; category?: string; page?: number; page_size?: number; search?: string; on_sale?: boolean; }) => {

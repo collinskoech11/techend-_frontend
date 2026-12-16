@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/router";
 import Image from "next/image";
 import { useGetCompaniesQuery } from "@/Api/services";
@@ -12,6 +12,7 @@ import {
   Chip,
   Skeleton,
   Button,
+  CircularProgress,
   useTheme,
   alpha,
   styled,
@@ -95,14 +96,34 @@ const CompanyCardItem: React.FC<{ company: Company }> = ({ company }) => {
 
   const [bannerSrc, setBannerSrc] = useState(bannerUrl);
   const [logoSrc, setLogoSrc] = useState(logoUrl);
+  const [isNavigating, setIsNavigating] = useState(false);
 
-  const handleVisitShop = () => {
+  useEffect(() => {
+    const handleReset = () => setIsNavigating(false);
+    router.events.on("routeChangeError", handleReset);
+    router.events.on("routeChangeComplete", handleReset);
+    return () => {
+      router.events.off("routeChangeError", handleReset);
+      router.events.off("routeChangeComplete", handleReset);
+    };
+  }, [router.events]);
+
+  const handleVisitShop = async () => {
+    if (isNavigating) return;
+    setIsNavigating(true);
     const slug = company.sluggified_name || company.name?.toLowerCase().replace(/\s+/g, "-");
-    router.push(`/shop/${slug}`);
+    try {
+      await router.push(`/shop/${slug}`);
+    } catch {
+      setIsNavigating(false);
+    }
   };
 
   return (
-    <ShopCard onClick={handleVisitShop}>
+    <ShopCard
+      onClick={handleVisitShop}
+      sx={isNavigating ? { pointerEvents: "none", opacity: 0.92 } : undefined}
+    >
       <CardBanner>
         <Image
           className="shop-banner"
@@ -242,20 +263,39 @@ const CompanyCardItem: React.FC<{ company: Company }> = ({ company }) => {
           <Button
             className="visit-btn"
             size="small"
-            endIcon={<ArrowForwardIcon sx={{ fontSize: "0.9rem !important" }} />}
+            disabled={isNavigating}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleVisitShop();
+            }}
+            endIcon={
+              isNavigating ? (
+                <CircularProgress size={14} thickness={5} color="inherit" />
+              ) : (
+                <ArrowForwardIcon sx={{ fontSize: "0.9rem !important" }} />
+              )
+            }
             sx={{
               borderRadius: "20px",
               px: 2,
               py: 0.6,
+              minWidth: 88,
               fontSize: "0.8rem",
               fontWeight: 700,
               textTransform: "none",
-              backgroundColor: alpha(theme.palette.primary.main, 0.1),
-              color: theme.palette.primary.main,
+              backgroundColor: isNavigating
+                ? theme.palette.primary.main
+                : alpha(theme.palette.primary.main, 0.1),
+              color: isNavigating ? "#ffffff" : theme.palette.primary.main,
               transition: "all 0.25s ease",
+              "&.Mui-disabled": {
+                backgroundColor: theme.palette.primary.main,
+                color: "#ffffff",
+                opacity: 0.9,
+              },
             }}
           >
-            Visit
+            {isNavigating ? "Visiting" : "Visit"}
           </Button>
         </Box>
       </Box>
