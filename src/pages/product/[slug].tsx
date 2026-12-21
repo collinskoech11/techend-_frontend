@@ -16,6 +16,9 @@ import {
   Divider,
   Tab,
   Tabs,
+  Checkbox,
+  FormControlLabel,
+  TextField,
   useTheme,
   alpha,
 } from "@mui/material";
@@ -107,6 +110,8 @@ function ProductDetailView() {
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState(0);
   const [mediaMode, setMediaMode] = useState<"images" | "video">("images");
+  const [wantsCustomization, setWantsCustomization] = useState(false);
+  const [customizationNotes, setCustomizationNotes] = useState("");
 
   const [addToCartAuth, { isLoading: isAddingToCartAuth }] = useAddToCartMutation();
   const [addToCartGuest, { isLoading: isAddingToCartGuest }] = useAddToCartGuestMutation();
@@ -126,6 +131,16 @@ function ProductDetailView() {
   }, [cartData?.items, product]);
 
   const cartQuantity = cartItem?.quantity || 0;
+
+  useEffect(() => {
+    if (cartItem && product?.is_customizable) {
+      setWantsCustomization(Boolean(cartItem.is_customized));
+      setCustomizationNotes(cartItem.customization_notes || "");
+    } else {
+      setWantsCustomization(false);
+      setCustomizationNotes("");
+    }
+  }, [product?.id, product?.is_customizable, cartItem?.id, cartItem?.is_customized, cartItem?.customization_notes]);
 
   // Query related products from same shop
   const { data: relatedData } = useGetProductsQuery(
@@ -164,6 +179,9 @@ function ProductDetailView() {
       "techend";
     const activeSessionId = sessionId || localStorage.getItem("session_id");
 
+    const isCustomizedSelected = Boolean(product.is_customizable && wantsCustomization);
+    const cleanedCustNotes = isCustomizedSelected ? customizationNotes.trim() : "";
+
     try {
       if (access) {
         await addToCartAuth({
@@ -171,6 +189,8 @@ function ProductDetailView() {
           quantity,
           token: access,
           shopname: activeShop,
+          is_customized: isCustomizedSelected,
+          customization_notes: cleanedCustNotes,
         }).unwrap();
       } else if (activeSessionId) {
         await addToCartGuest({
@@ -178,6 +198,8 @@ function ProductDetailView() {
           quantity,
           sessionId: activeSessionId,
           companyName: activeShop,
+          is_customized: isCustomizedSelected,
+          customization_notes: cleanedCustNotes,
         }).unwrap();
       } else {
         toast.error("Could not initialize cart session. Please refresh the page.");
@@ -322,7 +344,11 @@ function ProductDetailView() {
 
   const imagesToDisplay = rawImages.length > 0 ? rawImages.map(formatImageUrl) : [fallbackImage];
 
-  const currentPrice = product?.on_sale ? product.discounted_price : product?.price;
+  const currentPrice = Number(product?.on_sale ? product.discounted_price : product?.price) || 0;
+  const presetCustomizationPrice = product?.is_customizable
+    ? Math.max(0, Number(product?.customization_price) || 0)
+    : 0;
+  const effectiveUnitPrice = currentPrice + (product?.is_customizable && wantsCustomization ? presetCustomizationPrice : 0);
   const originalPrice = product?.price;
   const savings = product?.on_sale && originalPrice && currentPrice ? originalPrice - currentPrice : 0;
   const discountPercent = product?.on_sale && originalPrice && savings > 0 ? Math.round((savings / originalPrice) * 100) : 0;
@@ -775,8 +801,22 @@ function ProductDetailView() {
                         fontFeatureSettings: '"lnum" 1',
                       }}
                     >
-                      Kes {Number(currentPrice)?.toLocaleString()}
+                      Kes {effectiveUnitPrice.toLocaleString()}
                     </Typography>
+
+                    {product?.is_customizable && wantsCustomization && presetCustomizationPrice > 0 && (
+                      <Chip
+                        label={`Includes +Kes ${presetCustomizationPrice.toLocaleString()} customization`}
+                        size="small"
+                        sx={{
+                          backgroundColor: alpha(theme.palette.primary.main, 0.1),
+                          color: theme.palette.primary.main,
+                          fontWeight: 700,
+                          fontSize: "0.74rem",
+                          borderRadius: "6px",
+                        }}
+                      />
+                    )}
 
                     {product?.on_sale && originalPrice && (
                       <>
@@ -881,6 +921,86 @@ function ProductDetailView() {
                       <Typography sx={{ fontSize: "0.88rem", fontWeight: 700, color: theme.palette.primary.main }}>
                         Already in your bag ({cartQuantity} {cartQuantity === 1 ? "item" : "items"})
                       </Typography>
+                    </Box>
+                  )}
+
+                  {/* Product Customization Checkbox (ONLY visible when admin enabled customization on this product) */}
+                  {product?.is_customizable && (
+                    <Box
+                      sx={{
+                        p: 2,
+                        borderRadius: "14px",
+                        backgroundColor: wantsCustomization
+                          ? alpha(theme.palette.primary.main, 0.06)
+                          : "#fafafa",
+                        border: wantsCustomization
+                          ? `1.5px solid ${theme.palette.primary.main}`
+                          : "1px solid rgba(0, 0, 0, 0.1)",
+                        transition: "all 0.2s ease",
+                      }}
+                    >
+                      <FormControlLabel
+                        sx={{ m: 0, width: "100%", alignItems: "flex-start" }}
+                        control={
+                          <Checkbox
+                            checked={wantsCustomization}
+                            onChange={(e) => setWantsCustomization(e.target.checked)}
+                            sx={{
+                              p: 0.25,
+                              mr: 1.25,
+                              mt: 0.1,
+                              color: theme.palette.primary.main,
+                              "&.Mui-checked": { color: theme.palette.primary.main },
+                            }}
+                          />
+                        }
+                        label={
+                          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25 }}>
+                            <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                              <Typography sx={{ fontWeight: 700, fontSize: "0.92rem", color: "#18181b" }}>
+                                {product.customization_description || "Add Product Customization"}
+                              </Typography>
+                              <Chip
+                                label={
+                                  presetCustomizationPrice > 0
+                                    ? `+Kes ${presetCustomizationPrice.toLocaleString()}`
+                                    : "Free"
+                                }
+                                size="small"
+                                sx={{
+                                  height: 22,
+                                  fontWeight: 800,
+                                  fontSize: "0.74rem",
+                                  backgroundColor: alpha(theme.palette.primary.main, 0.12),
+                                  color: theme.palette.primary.main,
+                                  borderRadius: "6px",
+                                }}
+                              />
+                            </Box>
+                            <Typography sx={{ fontSize: "0.78rem", color: "#71717a" }}>
+                              Check to customize this item at the standard preset price per unit.
+                            </Typography>
+                          </Box>
+                        }
+                      />
+
+                      {wantsCustomization && (
+                        <TextField
+                          fullWidth
+                          size="small"
+                          placeholder="Optional customization instructions (e.g. name, text, color preference)..."
+                          value={customizationNotes}
+                          onChange={(e) => setCustomizationNotes(e.target.value)}
+                          sx={{
+                            mt: 1.5,
+                            "& .MuiOutlinedInput-root": {
+                              borderRadius: "10px",
+                              backgroundColor: "#ffffff",
+                              fontSize: "0.85rem",
+                            },
+                          }}
+                        />
+                      )}
                     </Box>
                   )}
 

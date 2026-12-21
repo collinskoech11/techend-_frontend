@@ -275,8 +275,11 @@ const OrderSuccessScreen = ({
     let subtotal = 0;
     if (cartData.items && Array.isArray(cartData.items)) {
       cartData.items.forEach((item: any) => {
-        const price = item.product.on_sale ? parseFloat(item.product.discounted_price) : parseFloat(item.product.price);
-        subtotal += price * parseInt(item.quantity);
+        const basePrice = item.product.on_sale ? parseFloat(item.product.discounted_price) : parseFloat(item.product.price);
+        const customFee = item.is_customized
+          ? parseFloat(item.effective_customization_price ?? item.customization_price ?? item.product?.customization_price ?? 0)
+          : 0;
+        subtotal += (basePrice + customFee) * parseInt(item.quantity);
       });
       return subtotal;
     }
@@ -330,8 +333,13 @@ Address         : ${formData?.address || "N/A"}, ${formData?.city || ""}
 ${formData?.pinnedLocation ? `Coordinates     : ${formData.pinnedLocation}\n` : ""}--------------------------------------------------
 ITEMS PURCHASED:
 ${cartData?.items?.map((item: any) => {
-  const price = item.product.on_sale ? parseFloat(item.product.discounted_price) : parseFloat(item.product.price);
-  const nameLine = item.product.title;
+  const basePrice = item.product.on_sale ? parseFloat(item.product.discounted_price) : parseFloat(item.product.price);
+  const customFee = item.is_customized
+    ? parseFloat(item.effective_customization_price ?? item.customization_price ?? item.product?.customization_price ?? 0)
+    : 0;
+  const price = basePrice + customFee;
+  const customSuffix = item.is_customized ? ` [Customized +Kes ${customFee.toLocaleString()}]` : "";
+  const nameLine = `${item.product.title}${customSuffix}`;
   const qtyLine = `Qty: ${item.quantity}`.padEnd(10);
   const priceLine = `Kes ${(price * item.quantity).toLocaleString()}`;
   return `${nameLine.padEnd(30)} ${qtyLine} ${priceLine}`;
@@ -477,12 +485,24 @@ Remaining Bal.  : Kes ${balance.toLocaleString()}
               </Typography>
               <Stack spacing={1.5}>
                 {cartData?.items?.map((item: any) => {
-                  const price = item.product.on_sale ? parseFloat(item.product.discounted_price) : parseFloat(item.product.price);
+                  const basePrice = item.product.on_sale ? parseFloat(item.product.discounted_price) : parseFloat(item.product.price);
+                  const customFee = item.is_customized
+                    ? parseFloat(item.effective_customization_price ?? item.customization_price ?? item.product?.customization_price ?? 0)
+                    : 0;
+                  const price = basePrice + customFee;
                   return (
                     <Box key={item.id} sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <Box>
                         <Typography variant="body2" sx={{ fontWeight: 700 }}>{item.product.title}</Typography>
-                        <Typography variant="caption" sx={{ color: "text.secondary" }}>Qty: {item.quantity}</Typography>
+                        <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                          Qty: {item.quantity}
+                          {item.is_customized ? ` • Customized (+Kes ${customFee.toLocaleString()}/unit)` : ""}
+                        </Typography>
+                        {item.is_customized && item.customization_notes && (
+                          <Typography variant="caption" sx={{ color: "text.secondary", fontStyle: "italic", display: "block" }}>
+                            Note: {item.customization_notes}
+                          </Typography>
+                        )}
                       </Box>
                       <Typography variant="body2" sx={{ fontWeight: 700 }}>
                         Kes {(price * item.quantity).toLocaleString()}
@@ -765,10 +785,13 @@ const AuthenticatedCheckout = () => {
     if (!cart_data) return 0;
     let subtotal = 0;
     cart_data.items?.forEach((item: any) => {
-      const price = item.product.on_sale
+      const basePrice = item.product.on_sale
         ? parseFloat(item.product.discounted_price)
         : parseFloat(item.product.price);
-      subtotal += price * parseInt(item.quantity);
+      const customFee = item.is_customized
+        ? parseFloat(item.effective_customization_price ?? item.customization_price ?? item.product?.customization_price ?? 0)
+        : 0;
+      subtotal += (basePrice + customFee) * parseInt(item.quantity);
     });
     return subtotal;
   }, [cart_data]);
@@ -1843,10 +1866,13 @@ const GuestCheckout = () => {
     if (!cart_data) return 0;
     let subtotal = 0;
     cart_data.items?.forEach((item: any) => {
-      const price = item.product.on_sale
+      const basePrice = item.product.on_sale
         ? parseFloat(item.product.discounted_price)
         : parseFloat(item.product.price);
-      subtotal += price * parseInt(item.quantity);
+      const customFee = item.is_customized
+        ? parseFloat(item.effective_customization_price ?? item.customization_price ?? item.product?.customization_price ?? 0)
+        : 0;
+      subtotal += (basePrice + customFee) * parseInt(item.quantity);
     });
     return subtotal;
   }, [cart_data]);
