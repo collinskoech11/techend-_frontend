@@ -79,6 +79,9 @@ export interface Product {
   sluggified_name: string;
   on_sale: boolean;
   discounted_price: number;
+  is_customizable?: boolean;
+  customization_price?: number | string;
+  customization_description?: string | null;
   stock: number;
   quantity?: number;
   // Add other product properties here
@@ -88,6 +91,12 @@ export interface CartItem {
   id: number;
   product: Product;
   quantity: number;
+  is_customized?: boolean;
+  customization_price?: number | string;
+  effective_customization_price?: number;
+  customization_notes?: string | null;
+  unit_price?: number;
+  line_total?: number;
 }
 
 export interface Cart {

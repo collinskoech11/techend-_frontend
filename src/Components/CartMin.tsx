@@ -31,8 +31,11 @@ const CartMenuComponent = forwardRef((_props: any, ref: any) => {
   
   const subtotal = CartItems.reduce((total: number, item: any) => {
     const product = typeof item?.product === "object" ? item.product : null;
-    const price = product?.on_sale ? product.discounted_price : product?.price;
-    return total + (Number(price) || 0) * (Number(item?.quantity) || 1);
+    const basePrice = Number(product?.on_sale ? product.discounted_price : product?.price) || 0;
+    const customFee = item?.is_customized
+      ? Number(item.effective_customization_price ?? item.customization_price ?? product?.customization_price ?? 0)
+      : 0;
+    return total + (basePrice + customFee) * (Number(item?.quantity) || 1);
   }, 0);
 
   // Expose refetch via ref
@@ -130,7 +133,11 @@ const CartMenuComponent = forwardRef((_props: any, ref: any) => {
             </Box>
           ) : (
             CartItems.map((item: any, index: number) => {
-              const itemPrice = item.product?.on_sale ? item.product.discounted_price : item.product?.price;
+              const basePrice = Number(item.product?.on_sale ? item.product.discounted_price : item.product?.price) || 0;
+              const customFee = item?.is_customized
+                ? Number(item.effective_customization_price ?? item.customization_price ?? item.product?.customization_price ?? 0)
+                : 0;
+              const itemPrice = basePrice + customFee;
               return (
                 <MenuItem
                   key={index}
@@ -167,11 +174,12 @@ const CartMenuComponent = forwardRef((_props: any, ref: any) => {
                       {item.product?.title || "Product"}
                     </Typography>
                     <Typography sx={{ fontSize: "0.75rem", color: "#71717a" }}>
-                      Qty: {item.quantity} × Kes {Number(itemPrice)?.toLocaleString() || itemPrice}
+                      Qty: {item.quantity} × Kes {itemPrice.toLocaleString()}
+                      {item?.is_customized ? " • Customized" : ""}
                     </Typography>
                   </Box>
                   <Typography sx={{ fontSize: "0.82rem", fontWeight: 700, color: theme.palette.primary.main, flexShrink: 0 }}>
-                    Kes {((Number(itemPrice) || 0) * (Number(item.quantity) || 1)).toLocaleString()}
+                    Kes {(itemPrice * (Number(item.quantity) || 1)).toLocaleString()}
                   </Typography>
                 </MenuItem>
               );

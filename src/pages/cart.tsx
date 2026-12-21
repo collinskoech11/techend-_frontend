@@ -20,6 +20,8 @@ import {
   alpha,
   styled,
   CircularProgress,
+  Checkbox,
+  FormControlLabel,
 } from "@mui/material";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import AddIcon from "@mui/icons-material/Add";
@@ -34,6 +36,7 @@ import {
   useAddProductQtyToCartMutation,
   useRemoveProductFromCartMutation,
   useAddToCartGuestMutation,
+  useUpdateCartItemCustomizationMutation,
 } from "@/Api/services";
 import { useCart } from "@/contexts/CartContext";
 import { useIsCustomDomain } from "@/utils/domain";
@@ -86,6 +89,7 @@ function Cart() {
   const [updateItemQty] = useAddProductQtyToCartMutation();
   const [deleteItemQty] = useRemoveProductFromCartMutation();
   const [addToCartGuest] = useAddToCartGuestMutation();
+  const [updateItemCustomization] = useUpdateCartItemCustomizationMutation();
 
   const activeShop = Cookies.get("shopname") || "techend";
 
@@ -203,6 +207,36 @@ function Cart() {
     }
   };
 
+  const toggleItemCustomization = async (item: any, checked: boolean) => {
+    const token = Cookies.get("access");
+    const productId = item.product.id || item.product;
+
+    setUpdatingProductIds((prev) => ({ ...prev, [productId]: true }));
+    try {
+      const response: any = await updateItemCustomization({
+        productId,
+        companyName: activeShop,
+        is_customized: checked,
+        token: token || undefined,
+        sessionId: !token ? sessionId : undefined,
+      });
+
+      if (response && "error" in response) {
+        toast.error((response.error as any)?.data?.error || "Failed to update customization");
+      } else {
+        cart_refetch();
+      }
+    } catch {
+      toast.error("Could not update customization option");
+    } finally {
+      setUpdatingProductIds((prev) => {
+        const copy = { ...prev };
+        delete copy[productId];
+        return copy;
+      });
+    }
+  };
+
   useEffect(() => {
     cart_refetch();
   }, [cart_refetch]);
@@ -211,10 +245,13 @@ function Cart() {
   let subTotal = 0;
 
   CartItems.forEach((item: any) => {
-    const price = item.product?.on_sale
+    const basePrice = item.product?.on_sale
       ? Number(item.product.discounted_price || 0)
       : Number(item.product?.price || 0);
-    subTotal += price * (item.quantity || 1);
+    const customFee = item.is_customized
+      ? Number(item.effective_customization_price ?? item.customization_price ?? item.product?.customization_price ?? 0)
+      : 0;
+    subTotal += (basePrice + customFee) * (item.quantity || 1);
   });
 
   if (!mounted) {
@@ -333,9 +370,14 @@ function Cart() {
             <Box sx={{ display: "flex", flexDirection: "column", gap: 2.5 }}>
               {CartItems.map((item: any, index: number) => {
                 const isSale = item.product?.on_sale;
-                const unitPrice = isSale
+                const baseUnitPrice = isSale
                   ? Number(item.product?.discounted_price || 0)
                   : Number(item.product?.price || 0);
+                const customFee = item.is_customized
+                  ? Number(item.effective_customization_price ?? item.customization_price ?? item.product?.customization_price ?? 0)
+                  : 0;
+                const unitPrice = baseUnitPrice + customFee;
+                const presetCustPrice = Number(item.product?.customization_price || 0);
                 const isItemUpdating = updatingProductIds[item.product.id || item.product];
                 const isItemDeleting = deletingProductIds[item.product.id || item.product];
                 const isItemLoading = isItemUpdating || isItemDeleting;
@@ -381,7 +423,7 @@ function Cart() {
                         {item.product?.title}
                       </Typography>
 
-                      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: 1.5 }}>
+                      <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mb: item.product?.is_customizable ? 1 : 1.5, flexWrap: "wrap" }}>
                         <Typography sx={{ fontWeight: 800, color: theme.palette.primary.main, fontSize: "1rem" }}>
                           Kes {unitPrice.toLocaleString()}
                         </Typography>
@@ -390,7 +432,48 @@ function Cart() {
                             Kes {Number(item.product.price).toLocaleString()}
                           </Typography>
                         )}
+                        {item.is_customized && customFee > 0 && (
+                          <Chip
+                            size="small"
+                            label={`+Kes ${customFee.toLocaleString()} customization`}
+                            sx={{
+                              height: 20,
+                              fontSize: "0.7rem",
+                              fontWeight: 700,
+                              backgroundColor: alpha(theme.palette.primary.main, 0.1),
+                              color: theme.palette.primary.main,
+                            }}
+                          />
+                        )}
                       </Box>
+
+                      {item.product?.is_customizable && (
+                        <Box sx={{ mb: 1.25 }}>
+                          <FormControlLabel
+                            sx={{ m: 0 }}
+                            control={
+                              <Checkbox
+                                size="small"
+                                checked={Boolean(item.is_customized)}
+                                disabled={isItemLoading}
+                                onChange={(e) => toggleItemCustomization(item, e.target.checked)}
+                                sx={{ p: 0.4, mr: 0.5 }}
+                              />
+                            }
+                            label={
+                              <Typography sx={{ fontSize: "0.8rem", fontWeight: 600, color: "#3f3f46" }}>
+                                {item.product?.customization_description || "Add Customization"}{" "}
+                                {presetCustPrice > 0 ? `(+Kes ${presetCustPrice.toLocaleString()})` : "(Free)"}
+                              </Typography>
+                            }
+                          />
+                          {item.is_customized && item.customization_notes && (
+                            <Typography sx={{ fontSize: "0.75rem", color: "#71717a", pl: 3.25, fontStyle: "italic" }}>
+                              Note: {item.customization_notes}
+                            </Typography>
+                          )}
+                        </Box>
+                      )}
 
                       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                         <Box

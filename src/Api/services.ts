@@ -115,6 +115,15 @@ export const AuthApi = createApi({
       query: (data) => {
         const shopname = data?.shopname || Cookies.get("shopname") || "techend";
         const token = data?.token || Cookies.get("access");
+        const body: Record<string, any> = {
+          quantity: data.quantity || 1,
+        };
+        if (data.is_customized !== undefined) {
+          body.is_customized = Boolean(data.is_customized);
+        }
+        if (data.customization_notes !== undefined) {
+          body.customization_notes = data.customization_notes;
+        }
 
         return {
           url: `cart/add/${data.product}/${shopname}/`,
@@ -122,9 +131,38 @@ export const AuthApi = createApi({
           headers: {
             Authorization: `Bearer ${token}`,
           },
-          body: {
-            quantity: data.quantity || 1,
-          },
+          body,
+        };
+      },
+    }),
+    updateCartItemCustomization: builder.mutation<
+      Cart,
+      {
+        productId: number | string;
+        companyName: string;
+        is_customized: boolean;
+        customization_notes?: string;
+        token?: string;
+        sessionId?: string | null;
+      }
+    >({
+      query: ({ productId, companyName, is_customized, customization_notes, token, sessionId }) => {
+        const headers: Record<string, string> = {};
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const body: Record<string, any> = { is_customized };
+        if (customization_notes !== undefined) {
+          body.customization_notes = customization_notes;
+        }
+        if (sessionId) {
+          body.session_id = sessionId;
+        }
+        return {
+          url: `cart/item/customize/${productId}/${companyName}/`,
+          method: "POST",
+          headers,
+          body,
         };
       },
     }),
@@ -155,12 +193,35 @@ export const AuthApi = createApi({
         },
       }),
     }),
-    addToCartGuest: builder.mutation<Cart, { productId: string; quantity: number; sessionId: string; companyName: string; }>({ 
-      query: ({ productId, quantity, sessionId, companyName }) => ({
-        url: `cart/add/${productId}/${companyName}/`,
-        method: "POST",
-        body: { quantity, session_id: sessionId, company_slug: companyName },
-      }),
+    addToCartGuest: builder.mutation<
+      Cart,
+      {
+        productId: string;
+        quantity: number;
+        sessionId: string;
+        companyName: string;
+        is_customized?: boolean;
+        customization_notes?: string;
+      }
+    >({
+      query: ({ productId, quantity, sessionId, companyName, is_customized, customization_notes }) => {
+        const body: Record<string, any> = {
+          quantity,
+          session_id: sessionId,
+          company_slug: companyName,
+        };
+        if (is_customized !== undefined) {
+          body.is_customized = Boolean(is_customized);
+        }
+        if (customization_notes !== undefined) {
+          body.customization_notes = customization_notes;
+        }
+        return {
+          url: `cart/add/${productId}/${companyName}/`,
+          method: "POST",
+          body,
+        };
+      },
     }),
     getCartGuest: builder.query<Cart, {session_id:string, company_name:string}>({
       query: ({session_id, company_name}) => `/cart/session/${session_id}/${company_name}/`,
@@ -410,6 +471,7 @@ export const {
   useRateProductMutation,
   useGetPlatformStatsQuery,
   useCheckReturnClientDiscountMutation,
+  useUpdateCartItemCustomizationMutation,
 }: any = AuthApi;
 
 export const getProducts = async (args: { company?: string; category?: string; page?: number; page_size?: number; search?: string; on_sale?: boolean; }) => {
