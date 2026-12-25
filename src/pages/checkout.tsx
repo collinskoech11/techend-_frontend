@@ -28,6 +28,17 @@ import { z } from "zod";
 import { useCart } from "@/contexts/CartContext";
 import { downloadOrderReceiptPdf } from "@/utils/receiptPdf";
 import {
+  saveLocalOrder,
+  updateLocalOrder,
+  getLocalOrders,
+  LocalSavedOrder,
+  LocalOrderItem,
+} from "@/utils/localOrders";
+import {
+  OrderProgressDetails,
+  RecentLocalOrdersBanner,
+} from "@/Components/LocalOrderProgressModal";
+import {
   Breadcrumbs,
   Link,
   Typography,
@@ -118,8 +129,20 @@ const formatPhoneNumber = (phoneNumber?: string | null): string => {
 const extractErrorMessage = (error: any): string => {
   if (!error) return "An unexpected error occurred.";
   if (typeof error === "string") return error;
+  if (error.status === "FETCH_ERROR") {
+    return "Network error — please check your internet connection and try again.";
+  }
   if (error.data) {
-    if (typeof error.data === "string") return error.data;
+    if (typeof error.data === "string") {
+      const trimmed = error.data.trim();
+      if (trimmed.startsWith("<!") || trimmed.startsWith("<html")) {
+        return "Server encountered an error while placing your order. Please try again in a moment.";
+      }
+      return trimmed || "An unexpected error occurred.";
+    }
+    if (Array.isArray(error.data) && error.data.length > 0) {
+      return String(error.data[0]);
+    }
     if (error.data.error) return typeof error.data.error === "string" ? error.data.error : JSON.stringify(error.data.error);
     if (error.data.detail) return typeof error.data.detail === "string" ? error.data.detail : JSON.stringify(error.data.detail);
     if (Array.isArray(error.data.non_field_errors) && error.data.non_field_errors.length > 0) return String(error.data.non_field_errors[0]);
@@ -131,6 +154,100 @@ const extractErrorMessage = (error: any): string => {
     }
   }
   return error.message || "An unexpected error occurred.";
+};
+
+const buildLocalSavedOrderSnapshot = ({
+  orderId,
+  shopSlug,
+  shopName,
+  formData,
+  cartData,
+  response,
+  itemsSubtotal,
+  deliveryFee,
+  discountAmount,
+  discountLabel,
+}: {
+  orderId: string | number;
+  shopSlug: string;
+  shopName: string;
+  formData: any;
+  cartData: any;
+  response: any;
+  itemsSubtotal: number;
+  deliveryFee: number;
+  discountAmount: number;
+  discountLabel?: string;
+}): LocalSavedOrder => {
+  const items: LocalOrderItem[] = (cartData?.items || []).map((item: any) => {
+    const basePrice = item.product?.on_sale
+      ? parseFloat(item.product.discounted_price)
+      : parseFloat(item.product?.price || 0);
+    const customFee = item.is_customized
+      ? parseFloat(
+          item.effective_customization_price ??
+            item.customization_price ??
+            item.product?.customization_price ??
+            0
+        )
+      : 0;
+    const unitPrice = basePrice + customFee;
+    const quantity = parseInt(item.quantity, 10) || 1;
+    return {
+      id: item.id ?? item.product?.id ?? Math.random(),
+      productId: item.product?.id,
+      title: item.product?.title || "Item",
+      image: item.product?.main_image || item.product?.image || "",
+      quantity,
+      unitPrice,
+      lineTotal: unitPrice * quantity,
+      isCustomized: Boolean(item.is_customized),
+      customizationFee: customFee,
+      customizationNotes: item.customization_notes || "",
+    };
+  });
+
+  const computedTotal = Math.max(0, itemsSubtotal - discountAmount) + deliveryFee;
+  const totalAmount =
+    response?.total_amount !== undefined && !isNaN(Number(response.total_amount))
+      ? Number(response.total_amount)
+      : computedTotal;
+  const paymentStatus =
+    response?.payment_status ||
+    (formData?.payment_marked_by_customer ? "Awaiting Confirmation" : "Pending");
+  const isPaid = paymentStatus === "Paid";
+
+  return {
+    orderId: String(orderId),
+    shopSlug,
+    shopName: shopName || shopSlug,
+    createdAt: new Date().toISOString(),
+    customerName: `${formData?.firstName || ""} ${formData?.lastName || ""}`.trim() || "Customer",
+    customerEmail: response?.user_email || response?.email || formData?.email || "",
+    customerPhone: formData?.phoneNumber || "",
+    fulfillmentType: formData?.fulfillmentType === "pickup" ? "pickup" : "delivery",
+    pickupLocationName: formData?.pickupLocationName || undefined,
+    deliveryLocationName: formData?.deliveryLocationName || undefined,
+    address: formData?.address || "",
+    city: formData?.city || "",
+    pinnedLocation: formData?.pinnedLocation || "",
+    paymentMethod: formData?.payment_method || "",
+    paymentStatus,
+    shippingStatus: "Pending",
+    paymentMarkedByCustomer: Boolean(
+      response?.payment_marked_by_customer || formData?.payment_marked_by_customer
+    ),
+    customerPaymentReference: (formData?.customer_payment_reference || "").trim() || undefined,
+    itemsSubtotal,
+    discountAmount,
+    discountLabel: discountLabel || undefined,
+    deliveryFee,
+    totalAmount,
+    paidAmount: isPaid ? totalAmount : 0,
+    balance: isPaid ? 0 : totalAmount,
+    receiptToken: response?.receipt_token || formData?.receiptToken || undefined,
+    items,
+  };
 };
 
 // --- Map Pinning Widget --- //
@@ -433,6 +550,11 @@ const OrderSuccessScreen = ({
       }).unwrap();
       setHasMarkedPayment(true);
       setLocalPaymentStatus(res?.payment_status || "Awaiting Confirmation");
+      updateLocalOrder(orderId, {
+        paymentStatus: res?.payment_status || "Awaiting Confirmation",
+        paymentMarkedByCustomer: true,
+        customerPaymentReference: paymentReferenceInput.trim() || undefined,
+      });
       toast.success(res?.detail || "Shop owner/manager has been alerted to verify your payment!");
     } catch (err: any) {
       toast.error(extractErrorMessage(err));
@@ -799,9 +921,12 @@ const OrderSuccessScreen = ({
             sx={{ borderRadius: "12px", textTransform: "none", fontWeight: 700, px: 4 }}
             onClick={() => router.push("/orderhistory")}
           >
-            View Order History
+            Track Order Progress
           </Button>
         </Stack>
+        <Typography variant="caption" align="center" sx={{ display: "block", color: "#71717a", mt: 2 }}>
+          Your order details have been saved in this browser so you can return anytime to check order progress.
+        </Typography>
       </Paper>
     </Box>
   );
@@ -896,11 +1021,13 @@ type CheckoutFormData = z.infer<typeof checkoutSchema>;
 
 const AuthenticatedCheckout = () => {
   const router = useRouter();
+  const { refetch: refetchContextCart } = useCart();
   const [checkoutFx, { isLoading }] = useCheckoutCartMutation();
   const [lipaNaMpesaFx] = useLipaNaMpesaMutation();
   const [checkReturnDiscount] = useCheckReturnClientDiscountMutation();
   const [returnDiscount, setReturnDiscount] = useState<any | null>(null);
   const [shopname, setShopName] = useState(Cookies.get("shopname") || "techend");
+  const [localOrders, setLocalOrders] = useState<LocalSavedOrder[]>([]);
   const theme = useTheme();
   
   const [activeStep, setActiveStep] = useState(0);
@@ -986,7 +1113,14 @@ const AuthenticatedCheckout = () => {
     [availablePaymentOptions, currentPaymentMethod]
   );
 
-  const { data: cart_data } = useGetCartQuery({ token: Cookies.get("access"), company_name: shopname });
+  const { data: cart_data, isLoading: cartLoading } = useGetCartQuery({ token: Cookies.get("access"), company_name: shopname });
+
+  useEffect(() => {
+    const syncLocal = () => setLocalOrders(getLocalOrders(shopname));
+    syncLocal();
+    window.addEventListener("sj-local-orders-updated", syncLocal);
+    return () => window.removeEventListener("sj-local-orders-updated", syncLocal);
+  }, [shopname]);
 
   const { data: mpesaOrderDetails, refetch: refetchMpesaOrder } = useGetOrderByIdQuery(
     { order_id: mpesaOrderId!, token: Cookies.get("access") },
@@ -1006,6 +1140,11 @@ const AuthenticatedCheckout = () => {
         orderId: mpesaOrderId!,
         formData: lastSubmittedFormData,
         cartData: lastCartData,
+      });
+      updateLocalOrder(mpesaOrderId!, {
+        paymentStatus: "Paid",
+        paidAmount: totalAmount,
+        balance: 0,
       });
       setMpesaOrderId(null);
     }
@@ -1166,6 +1305,21 @@ const AuthenticatedCheckout = () => {
         receiptToken: response?.receipt_token,
       };
 
+      const savedSnapshot = buildLocalSavedOrderSnapshot({
+        orderId: response.order_id,
+        shopSlug: shopname,
+        shopName: companyData?.name || shopname,
+        formData: receiptFormData,
+        cartData: cart_data,
+        response,
+        itemsSubtotal,
+        deliveryFee: activeDeliveryFee,
+        discountAmount: appliedDiscountAmount,
+        discountLabel: appliedDiscountLabel,
+      });
+      saveLocalOrder(savedSnapshot);
+      refetchContextCart?.();
+
       if (formData.payment_method === "mpesa" && hasMpesaStkCredentials) {
         setLastSubmittedFormData(receiptFormData);
         setLastCartData(cart_data);
@@ -1196,6 +1350,12 @@ const AuthenticatedCheckout = () => {
     }
   };
 
+  const onInvalid = (formErrors: any) => {
+    const firstKey = Object.keys(formErrors || {})[0];
+    const firstMsg = firstKey ? formErrors[firstKey]?.message : null;
+    toast.error(firstMsg || "Please complete all required checkout fields.");
+  };
+
   if (successOrder) {
     return (
       <OrderSuccessScreen 
@@ -1207,6 +1367,57 @@ const AuthenticatedCheckout = () => {
         paymentStatus={mpesaOrderDetails?.payment_status || successOrder.paymentStatus}
         companyData={companyData}
       />
+    );
+  }
+
+  if (!cartLoading && (!cart_data?.items || cart_data.items.length === 0) && localOrders.length > 0 && !isMpesaPaymentInitiated) {
+    return (
+      <Box sx={{ maxWidth: 820, mx: "auto", py: 2 }}>
+        <Paper
+          sx={{
+            p: { xs: 3, md: 4 },
+            borderRadius: "24px",
+            border: "1px solid rgba(16,185,129,0.25)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.04)",
+          }}
+        >
+          <Alert severity="success" sx={{ mb: 3, borderRadius: "14px" }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+              Your order has already been placed!
+            </Typography>
+            <Typography variant="body2">
+              Your bag is empty because this order was already submitted. View its live progress below or continue shopping.
+            </Typography>
+          </Alert>
+          <OrderProgressDetails
+            order={localOrders[0]}
+            onOrderUpdated={(updated) =>
+              setLocalOrders((prev) =>
+                prev.map((o) => (String(o.orderId) === String(updated.orderId) ? updated : o))
+              )
+            }
+            onOrderRemoved={(removedId) =>
+              setLocalOrders((prev) => prev.filter((o) => String(o.orderId) !== String(removedId)))
+            }
+          />
+          <Box sx={{ mt: 3, display: "flex", gap: 2, flexWrap: "wrap" }}>
+            <Button
+              variant="contained"
+              onClick={() => router.push(`/shop/${shopname}`)}
+              sx={{ borderRadius: "12px", textTransform: "none", fontWeight: 800 }}
+            >
+              Continue Shopping
+            </Button>
+            <Button
+              variant="outlined"
+              onClick={() => router.push("/orderhistory")}
+              sx={{ borderRadius: "12px", textTransform: "none", fontWeight: 700 }}
+            >
+              View All Orders
+            </Button>
+          </Box>
+        </Paper>
+      </Box>
     );
   }
 
@@ -1973,29 +2184,38 @@ const AuthenticatedCheckout = () => {
   };
 
   return (
-    <Grid container spacing={4} size={{ xs: 12, md: 7 }}>
-      <Box sx={{ width: "100%" }}>
-        <CheckoutStepCard sx={{ mb: 4, py: 3 }}>
-          <Stepper activeStep={activeStep} alternativeLabel>
-            {steps.map((label) => (
-              <Step key={label}>
-                <StepLabel
-                  StepIconProps={{
-                    sx: {
-                      "&.Mui-active": { color: theme.palette.primary.main },
-                      "&.Mui-completed": { color: theme.palette.primary.main },
-                    },
-                  }}
-                >
-                  {label}
-                </StepLabel>
-              </Step>
-            ))}
-          </Stepper>
-        </CheckoutStepCard>
+    <Box>
+      {localOrders.length > 0 && (
+        <RecentLocalOrdersBanner
+          orders={localOrders}
+          title="Recent Order Placed in This Browser"
+          subtitle="You already have a recent order with this shop. Click below to check its live progress."
+          onOrdersChanged={setLocalOrders}
+        />
+      )}
+      <Grid container spacing={4} size={{ xs: 12, md: 7 }}>
+        <Box sx={{ width: "100%" }}>
+          <CheckoutStepCard sx={{ mb: 4, py: 3 }}>
+            <Stepper activeStep={activeStep} alternativeLabel>
+              {steps.map((label) => (
+                <Step key={label}>
+                  <StepLabel
+                    StepIconProps={{
+                      sx: {
+                        "&.Mui-active": { color: theme.palette.primary.main },
+                        "&.Mui-completed": { color: theme.palette.primary.main },
+                      },
+                    }}
+                  >
+                    {label}
+                  </StepLabel>
+                </Step>
+              ))}
+            </Stepper>
+          </CheckoutStepCard>
 
-        <form onSubmit={handleSubmit(onSubmit)}>{getStepContent(activeStep)}</form>
-      </Box>
+          <form onSubmit={handleSubmit(onSubmit, onInvalid)}>{getStepContent(activeStep)}</form>
+        </Box>
 
       {/* Order Summary Sidebar */}
       <Box>
@@ -2085,7 +2305,8 @@ const AuthenticatedCheckout = () => {
           </Button>
         </DialogContent>
       </Dialog>
-    </Grid>
+      </Grid>
+    </Box>
   );
 };
 
@@ -2139,13 +2360,14 @@ type GuestCheckoutFormData = z.infer<typeof guestCheckoutSchema>;
 const GuestCheckout = () => {
   const theme = useTheme();
   const router = useRouter();
-  const { sessionId, refetch, data: cart_data } = useCart();
+  const { sessionId, refetch, data: cart_data, isLoading: cartLoading } = useCart();
   const [placeOrderGuest, { isLoading }] = usePlaceOrderGuestMutation();
   const [lipaNaMpesaFx] = useLipaNaMpesaMutation();
   const [checkReturnDiscount] = useCheckReturnClientDiscountMutation();
   const [returnDiscount, setReturnDiscount] = useState<any | null>(null);
   const [orderResponse, setOrderResponse] = useState<GuestOrderResponse | null>(null);
   const [shopname, setShopName] = useState(Cookies.get("shopname") || "techend");
+  const [localOrders, setLocalOrders] = useState<LocalSavedOrder[]>([]);
 
   const [activeStep, setActiveStep] = useState(0);
   const [isStepLoading, setIsStepLoading] = useState(false);
@@ -2236,6 +2458,13 @@ const GuestCheckout = () => {
   );
 
   useEffect(() => {
+    const syncLocal = () => setLocalOrders(getLocalOrders(shopname));
+    syncLocal();
+    window.addEventListener("sj-local-orders-updated", syncLocal);
+    return () => window.removeEventListener("sj-local-orders-updated", syncLocal);
+  }, [shopname]);
+
+  useEffect(() => {
     if (mpesaOrderDetails?.payment_status === "Paid") {
       toast.success("M-Pesa Payment Confirmed!");
       setShowMpesaModal(false);
@@ -2244,9 +2473,16 @@ const GuestCheckout = () => {
         clearInterval(pollIntervalRef.current);
         pollIntervalRef.current = null;
       }
+      if (mpesaOrderId) {
+        updateLocalOrder(mpesaOrderId, {
+          paymentStatus: "Paid",
+          paidAmount: totalAmount,
+          balance: 0,
+        });
+      }
       setMpesaOrderId(null);
     }
-  }, [mpesaOrderDetails]);
+  }, [mpesaOrderDetails, mpesaOrderId]);
 
   useEffect(() => {
     if (isMpesaPaymentInitiated && mpesaOrderId) {
@@ -2400,16 +2636,36 @@ const GuestCheckout = () => {
         company_name: shopname,
       }).unwrap();
 
+      const appliedDiscountAmount =
+        (response as any)?.discount_amount !== undefined
+          ? Number((response as any).discount_amount)
+          : returnDiscountAmount;
+      const appliedDiscountLabel =
+        (response as any)?.discount_label || returnDiscount?.label || "Return Client Discount";
+
+      const fullFormData = {
+        ...enrichedFormData,
+        discountAmount: appliedDiscountAmount,
+        discountLabel: appliedDiscountLabel,
+        receiptToken: response?.receipt_token,
+      };
+
+      const savedSnapshot = buildLocalSavedOrderSnapshot({
+        orderId: response.order_id,
+        shopSlug: shopname,
+        shopName: companyData?.name || shopname,
+        formData: fullFormData,
+        cartData: cart_data,
+        response,
+        itemsSubtotal,
+        deliveryFee: activeDeliveryFee,
+        discountAmount: appliedDiscountAmount,
+        discountLabel: appliedDiscountLabel,
+      });
+      saveLocalOrder(savedSnapshot);
+
       setOrderResponse(response);
-      setLastSubmittedFormData((prev: any) => ({
-        ...(prev || {}),
-        discountAmount:
-          (response as any)?.discount_amount !== undefined
-            ? Number((response as any).discount_amount)
-            : returnDiscountAmount,
-        discountLabel:
-          (response as any)?.discount_label || returnDiscount?.label || "Return Client Discount",
-      }));
+      setLastSubmittedFormData(fullFormData);
       toast.success(
         markedPaid
           ? "Guest order placed! Shop owner/manager has been alerted to verify your payment."
@@ -2439,6 +2695,12 @@ const GuestCheckout = () => {
     }
   };
 
+  const onInvalid = (formErrors: any) => {
+    const firstKey = Object.keys(formErrors || {})[0];
+    const firstMsg = firstKey ? formErrors[firstKey]?.message : null;
+    toast.error(firstMsg || "Please complete all required checkout fields.");
+  };
+
   if (orderResponse && !isMpesaPaymentInitiated) {
     return (
       <OrderSuccessScreen 
@@ -2452,6 +2714,57 @@ const GuestCheckout = () => {
         paymentStatus={mpesaOrderDetails?.payment_status || orderResponse.payment_status}
         companyData={companyData}
       />
+    );
+  }
+
+  if (!cartLoading && (!cart_data?.items || cart_data.items.length === 0) && localOrders.length > 0 && !isMpesaPaymentInitiated) {
+    return (
+      <Box sx={{ maxWidth: 820, mx: "auto", py: 2 }}>
+        <Paper
+          sx={{
+            p: { xs: 3, md: 4 },
+            borderRadius: "24px",
+            border: "1px solid rgba(16,185,129,0.25)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.04)",
+          }}
+        >
+          <Alert severity="success" sx={{ mb: 3, borderRadius: "14px" }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+              Your order has already been placed!
+            </Typography>
+            <Typography variant="body2">
+              Your shopping bag is now empty because this order has already been submitted. Track its live progress below.
+            </Typography>
+          </Alert>
+          <OrderProgressDetails
+            order={localOrders[0]}
+            onOrderUpdated={(updated) =>
+              setLocalOrders((prev) =>
+                prev.map((o) => (String(o.orderId) === String(updated.orderId) ? updated : o))
+              )
+            }
+            onOrderRemoved={(removedId) =>
+              setLocalOrders((prev) => prev.filter((o) => String(o.orderId) !== String(removedId)))
+            }
+          />
+          <Box sx={{ mt: 3, display: "flex", gap: 2, flexWrap: "wrap" }}>
+            <Button
+              variant="contained"
+              onClick={() => router.push(`/shop/${shopname}`)}
+              sx={{ borderRadius: "12px", textTransform: "none", fontWeight: 800 }}
+            >
+              Continue Shopping
+            </Button>
+            <Button
+              variant="outlined"
+              onClick={() => router.push("/orderhistory")}
+              sx={{ borderRadius: "12px", textTransform: "none", fontWeight: 700 }}
+            >
+              View All Saved Orders
+            </Button>
+          </Box>
+        </Paper>
+      </Box>
     );
   }
 
@@ -3229,29 +3542,38 @@ const GuestCheckout = () => {
   };
 
   return (
-    <Grid container spacing={4} size={{ xs: 12, md: 7 }}>
-      <Box sx={{ width: "100%" }}>
-        <CheckoutStepCard sx={{ mb: 4, py: 3 }}>
-          <Stepper activeStep={activeStep} alternativeLabel>
-            {steps.map((label) => (
-              <Step key={label}>
-                <StepLabel
-                  StepIconProps={{
-                    sx: {
-                      "&.Mui-active": { color: theme.palette.primary.main },
-                      "&.Mui-completed": { color: theme.palette.primary.main },
-                    },
-                  }}
-                >
-                  {label}
-                </StepLabel>
-              </Step>
-            ))}
-          </Stepper>
-        </CheckoutStepCard>
+    <Box>
+      {localOrders.length > 0 && (
+        <RecentLocalOrdersBanner
+          orders={localOrders}
+          title="Recent Order Placed in This Browser"
+          subtitle="You already have a recent order with this shop. Click below to check its live progress."
+          onOrdersChanged={setLocalOrders}
+        />
+      )}
+      <Grid container spacing={4} size={{ xs: 12, md: 7 }}>
+        <Box sx={{ width: "100%" }}>
+          <CheckoutStepCard sx={{ mb: 4, py: 3 }}>
+            <Stepper activeStep={activeStep} alternativeLabel>
+              {steps.map((label) => (
+                <Step key={label}>
+                  <StepLabel
+                    StepIconProps={{
+                      sx: {
+                        "&.Mui-active": { color: theme.palette.primary.main },
+                        "&.Mui-completed": { color: theme.palette.primary.main },
+                      },
+                    }}
+                  >
+                    {label}
+                  </StepLabel>
+                </Step>
+              ))}
+            </Stepper>
+          </CheckoutStepCard>
 
-        <form onSubmit={handleSubmit(onSubmit)}>{getStepContent(activeStep)}</form>
-      </Box>
+          <form onSubmit={handleSubmit(onSubmit, onInvalid)}>{getStepContent(activeStep)}</form>
+        </Box>
 
       {/* Order Summary Sidebar */}
       <Box>
@@ -3341,7 +3663,8 @@ const GuestCheckout = () => {
           </Button>
         </DialogContent>
       </Dialog>
-    </Grid>
+      </Grid>
+    </Box>
   );
 };
 

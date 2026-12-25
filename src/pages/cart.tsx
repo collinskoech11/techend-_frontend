@@ -40,6 +40,8 @@ import {
 } from "@/Api/services";
 import { useCart } from "@/contexts/CartContext";
 import { useIsCustomDomain } from "@/utils/domain";
+import { getLocalOrders, LocalSavedOrder } from "@/utils/localOrders";
+import { RecentLocalOrdersBanner } from "@/Components/LocalOrderProgressModal";
 
 // ForwardRef Grid wrapper honoring MUI v5 size prop
 const Grid = React.forwardRef<HTMLDivElement, any>(function Grid(props, ref) {
@@ -95,9 +97,14 @@ function Cart() {
 
   // Mount tracking to prevent SSR hydration mismatch
   const [mounted, setMounted] = React.useState(false);
+  const [localOrders, setLocalOrders] = React.useState<LocalSavedOrder[]>([]);
   useEffect(() => {
     setMounted(true);
-  }, []);
+    const syncLocal = () => setLocalOrders(getLocalOrders(activeShop));
+    syncLocal();
+    window.addEventListener("sj-local-orders-updated", syncLocal);
+    return () => window.removeEventListener("sj-local-orders-updated", syncLocal);
+  }, [activeShop]);
 
   // Individual loading states
   const [updatingProductIds, setUpdatingProductIds] = React.useState<Record<number, boolean>>({});
@@ -317,6 +324,14 @@ function Cart() {
 
       {/* Main Cart Content */}
       <Container maxWidth="lg">
+        {localOrders.length > 0 && (
+          <RecentLocalOrdersBanner
+            orders={localOrders}
+            title="Your Order Has Already Been Placed"
+            subtitle="Track the live payment and delivery status of your recent order placed in this browser."
+            onOrdersChanged={setLocalOrders}
+          />
+        )}
         {cart_loading ? (
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 380px" }, gap: 4 }}>
             <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
