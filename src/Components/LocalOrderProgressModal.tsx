@@ -69,25 +69,46 @@ export const getPaymentBadgeColors = (status?: string) => {
   return { bg: "rgba(113, 113, 122, 0.1)", color: "#52525b", border: "rgba(113, 113, 122, 0.25)", label: status || "Pending" };
 };
 
-export const getShippingBadgeColors = (status?: string) => {
+export const getShippingBadgeColors = (status?: string, fulfillmentType?: string) => {
   const s = (status || "").toLowerCase();
+  const isPickup = fulfillmentType === "pickup";
   if (s === "delivered") {
-    return { bg: "rgba(16, 185, 129, 0.12)", color: "#059669", border: "rgba(16, 185, 129, 0.3)", label: "Delivered" };
+    return {
+      bg: "rgba(16, 185, 129, 0.12)",
+      color: "#059669",
+      border: "rgba(16, 185, 129, 0.3)",
+      label: isPickup ? "Collected / Delivered" : "Delivered",
+    };
   }
   if (s === "shipping") {
-    return { bg: "rgba(59, 130, 246, 0.12)", color: "#2563eb", border: "rgba(59, 130, 246, 0.3)", label: "In Transit / Ready" };
+    return {
+      bg: "rgba(59, 130, 246, 0.12)",
+      color: "#2563eb",
+      border: "rgba(59, 130, 246, 0.3)",
+      label: isPickup ? "Ready for Pickup" : "Out for Delivery",
+    };
   }
   if (s === "cancelled") {
-    return { bg: "rgba(239, 68, 68, 0.1)", color: "#dc2626", border: "rgba(239, 68, 68, 0.25)", label: "Cancelled" };
+    return {
+      bg: "rgba(239, 68, 68, 0.1)",
+      color: "#dc2626",
+      border: "rgba(239, 68, 68, 0.25)",
+      label: "Cancelled",
+    };
   }
-  return { bg: "rgba(245, 158, 11, 0.12)", color: "#b45309", border: "rgba(245, 158, 11, 0.3)", label: "Processing" };
+  return {
+    bg: "rgba(245, 158, 11, 0.12)",
+    color: "#b45309",
+    border: "rgba(245, 158, 11, 0.3)",
+    label: "Preparing Order",
+  };
 };
 
 const computeProgressStep = (paymentStatus?: string, shippingStatus?: string) => {
   const ship = (shippingStatus || "").toLowerCase();
   const pay = (paymentStatus || "").toLowerCase();
-  if (ship === "delivered") return 4;
-  if (ship === "shipping") return 2;
+  if (ship === "delivered") return 5;
+  if (ship === "shipping") return 3;
   if (pay === "paid") return 2;
   if (pay === "awaiting confirmation") return 1;
   return 1;
@@ -123,7 +144,10 @@ export const OrderProgressDetails: React.FC<OrderProgressDetailsProps> = ({
     },
     {
       skip: !order?.orderId,
-      pollingInterval: 30000,
+      pollingInterval: 10000,
+      refetchOnMountOrArgChange: true,
+      refetchOnFocus: true,
+      refetchOnReconnect: true,
     }
   );
 
@@ -217,7 +241,7 @@ export const OrderProgressDetails: React.FC<OrderProgressDetailsProps> = ({
   }, [liveOrder]);
 
   const payBadge = getPaymentBadgeColors(merged.paymentStatus);
-  const shipBadge = getShippingBadgeColors(merged.shippingStatus);
+  const shipBadge = getShippingBadgeColors(merged.shippingStatus, merged.fulfillmentType);
   const isPaid = (merged.paymentStatus || "").toLowerCase() === "paid";
   const isAwaiting =
     (merged.paymentStatus || "").toLowerCase() === "awaiting confirmation" ||
@@ -230,7 +254,8 @@ export const OrderProgressDetails: React.FC<OrderProgressDetailsProps> = ({
   const progressSteps = [
     "Order Placed",
     isPaid ? "Payment Confirmed" : isAwaiting ? "Verifying Payment" : "Awaiting Payment",
-    merged.fulfillmentType === "pickup" ? "Preparing for Pickup" : "Out for Delivery",
+    "Preparing Order",
+    merged.fulfillmentType === "pickup" ? "Ready for Pickup" : "Out for Delivery",
     merged.fulfillmentType === "pickup" ? "Collected / Delivered" : "Delivered",
   ];
 
@@ -606,13 +631,63 @@ export const RecentLocalOrdersBanner: React.FC<RecentLocalOrdersBannerProps> = (
   onOrdersChanged,
 }) => {
   const theme = useTheme();
+  const token = Cookies.get("access") || undefined;
   const [selectedOrder, setSelectedOrder] = useState<LocalSavedOrder | null>(null);
 
-  if (!orders || orders.length === 0) return null;
+  const rawLatest = orders && orders.length > 0 ? orders[0] : null;
+  const { data: liveLatest } = useTrackOrderQuery(
+    {
+      order_id: rawLatest?.orderId || "",
+      token,
+      receipt_token: rawLatest?.receiptToken,
+      email: rawLatest?.customerEmail,
+    },
+    {
+      skip: !rawLatest?.orderId,
+      pollingInterval: 15000,
+      refetchOnMountOrArgChange: true,
+      refetchOnFocus: true,
+      refetchOnReconnect: true,
+    }
+  );
 
-  const latest = orders[0];
+  useEffect(() => {
+    if (!rawLatest || !liveLatest) return;
+    if (
+      liveLatest.payment_status !== rawLatest.paymentStatus ||
+      liveLatest.shipping_status !== rawLatest.shippingStatus ||
+      Number(liveLatest.paid_amount ?? rawLatest.paidAmount) !== rawLatest.paidAmount
+    ) {
+      const updated = updateLocalOrder(rawLatest.orderId, {
+        paymentStatus: liveLatest.payment_status || rawLatest.paymentStatus,
+        shippingStatus: liveLatest.shipping_status || rawLatest.shippingStatus,
+        paidAmount:
+          liveLatest.paid_amount !== undefined ? Number(liveLatest.paid_amount) : rawLatest.paidAmount,
+        balance: liveLatest.balance !== undefined ? Number(liveLatest.balance) : rawLatest.balance,
+        riderName: liveLatest.rider_name ?? rawLatest.riderName,
+        riderPhone: liveLatest.rider_phone ?? rawLatest.riderPhone,
+      });
+      if (updated && onOrdersChanged) {
+        onOrdersChanged(
+          orders.map((o) => (String(o.orderId) === String(updated.orderId) ? updated : o))
+        );
+      }
+    }
+  }, [liveLatest]);
+
+  if (!rawLatest) return null;
+
+  const latest: LocalSavedOrder = liveLatest
+    ? {
+        ...rawLatest,
+        paymentStatus: liveLatest.payment_status || rawLatest.paymentStatus,
+        shippingStatus: liveLatest.shipping_status || rawLatest.shippingStatus,
+        fulfillmentType: liveLatest.fulfillment_type || rawLatest.fulfillmentType,
+      }
+    : rawLatest;
+
   const payBadge = getPaymentBadgeColors(latest.paymentStatus);
-  const shipBadge = getShippingBadgeColors(latest.shippingStatus);
+  const shipBadge = getShippingBadgeColors(latest.shippingStatus, latest.fulfillmentType);
 
   return (
     <>

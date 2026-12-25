@@ -18,7 +18,11 @@ interface OrderDetailsCardProps {
     id: number;
     total_amount: string;
     payment_status: string;
+    shipping_status?: string;
+    pickup_location?: any;
+    delivery_location?: any;
     company_name?: string;
+    created_at?: string;
     cart?: {
       created_at?: string;
       status?: any;
@@ -65,10 +69,12 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
     };
   };
 
-  const getShippingChipStyle = (statusVal?: number) => {
-    if (statusVal === 2) {
+  const getShippingChipStyle = (shippingStatus?: string, cartStatus?: number) => {
+    const normalized = (shippingStatus || "").toLowerCase();
+    const isPickup = Boolean(item.pickup_location && !item.delivery_location);
+    if (normalized === "delivered" || (!normalized && cartStatus === 2)) {
       return {
-        label: "Delivered",
+        label: isPickup ? "Collected / Delivered" : "Delivered",
         style: {
           backgroundColor: "rgba(16, 185, 129, 0.08)",
           color: "#059669",
@@ -76,9 +82,9 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
         }
       };
     }
-    if (statusVal === 1) {
+    if (normalized === "shipping") {
       return {
-        label: "Shipping",
+        label: isPickup ? "Ready for Pickup" : "Out for Delivery",
         style: {
           backgroundColor: "rgba(59, 130, 246, 0.08)",
           color: "#2563eb",
@@ -86,8 +92,18 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
         }
       };
     }
+    if (normalized === "cancelled") {
+      return {
+        label: "Cancelled",
+        style: {
+          backgroundColor: "rgba(239, 68, 68, 0.08)",
+          color: "#dc2626",
+          border: "1px solid rgba(239, 68, 68, 0.2)",
+        }
+      };
+    }
     return {
-      label: "Processing",
+      label: "Preparing Order",
       style: {
         backgroundColor: "rgba(245, 158, 11, 0.08)",
         color: "#d97706",
@@ -96,7 +112,7 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
     };
   };
 
-  const shipStatus = getShippingChipStyle(item.cart?.status);
+  const shipStatus = getShippingChipStyle(item.shipping_status, item.cart?.status);
   const paymentStyle = getPaymentChipStyle(item.payment_status);
 
   return (

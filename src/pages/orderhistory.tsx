@@ -120,7 +120,16 @@ function OrderHistory() {
   const {
     data: checkout_data,
     isLoading: checkout_loading,
-  } = useGetCheckoutHistoryQuery({ token: token || "" }, { skip: !token });
+  } = useGetCheckoutHistoryQuery(
+    { token: token || "" },
+    {
+      skip: !token,
+      pollingInterval: 15000,
+      refetchOnMountOrArgChange: true,
+      refetchOnFocus: true,
+      refetchOnReconnect: true,
+    }
+  );
 
   const [mapOpen, setMapOpen] = useState(false);
   const [selectedLocationForMap, setSelectedLocationForMap] = useState<PickupLocation | null>(null);
@@ -240,10 +249,11 @@ function OrderHistory() {
     };
   };
 
-  const getShippingChipStyle = (statusVal?: number) => {
-    if (statusVal === 2) {
+  const getShippingChipStyle = (shippingStatus?: string, cartStatus?: number, isPickup?: boolean) => {
+    const normalized = (shippingStatus || "").toLowerCase();
+    if (normalized === "delivered" || (!normalized && cartStatus === 2)) {
       return {
-        label: "Delivered",
+        label: isPickup ? "Collected / Delivered" : "Delivered",
         style: {
           backgroundColor: "rgba(16, 185, 129, 0.08)",
           color: "#059669",
@@ -251,9 +261,9 @@ function OrderHistory() {
         }
       };
     }
-    if (statusVal === 1) {
+    if (normalized === "shipping") {
       return {
-        label: "Shipping",
+        label: isPickup ? "Ready for Pickup" : "Out for Delivery",
         style: {
           backgroundColor: "rgba(59, 130, 246, 0.08)",
           color: "#2563eb",
@@ -261,8 +271,18 @@ function OrderHistory() {
         }
       };
     }
+    if (normalized === "cancelled") {
+      return {
+        label: "Cancelled",
+        style: {
+          backgroundColor: "rgba(239, 68, 68, 0.08)",
+          color: "#dc2626",
+          border: "1px solid rgba(239, 68, 68, 0.2)",
+        }
+      };
+    }
     return {
-      label: "Processing",
+      label: "Preparing Order",
       style: {
         backgroundColor: "rgba(245, 158, 11, 0.08)",
         color: "#d97706",
@@ -333,7 +353,7 @@ function OrderHistory() {
                 {localOrders.map((ord) => {
                   const isActive = selectedLocalOrder && String(selectedLocalOrder.orderId) === String(ord.orderId);
                   const payBadge = getPaymentBadgeColors(ord.paymentStatus);
-                  const shipBadge = getShippingBadgeColors(ord.shippingStatus);
+                  const shipBadge = getShippingBadgeColors(ord.shippingStatus, ord.fulfillmentType);
                   return (
                     <Paper
                       key={ord.orderId}
@@ -602,17 +622,26 @@ function OrderHistory() {
                 </Box>
 
                 {/* Status Console */}
-                <Box sx={{ display: "flex", gap: 1.5, mb: 3.5 }}>
+                <Box sx={{ display: "flex", gap: 1.5, mb: 3.5, flexWrap: "wrap" }}>
                   <Chip
                     label={`Payment Status: ${selectedOrder.payment_status}`}
                     size="small"
                     sx={{ fontWeight: 700, borderRadius: "8px", ...getPaymentChipStyle(selectedOrder.payment_status) }}
                   />
-                  <Chip
-                    label={`Shipping: ${getShippingChipStyle(selectedOrder.cart?.status).label}`}
-                    size="small"
-                    sx={{ fontWeight: 700, borderRadius: "8px", ...getShippingChipStyle(selectedOrder.cart?.status).style }}
-                  />
+                  {(() => {
+                    const shipChip = getShippingChipStyle(
+                      selectedOrder.shipping_status,
+                      selectedOrder.cart?.status,
+                      Boolean(selectedOrder.pickup_location && !selectedOrder.delivery_location)
+                    );
+                    return (
+                      <Chip
+                        label={`Shipping: ${shipChip.label}`}
+                        size="small"
+                        sx={{ fontWeight: 700, borderRadius: "8px", ...shipChip.style }}
+                      />
+                    );
+                  })()}
                 </Box>
 
                 {/* Items & Ratings Table */}
