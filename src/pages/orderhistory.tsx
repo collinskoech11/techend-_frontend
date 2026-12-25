@@ -34,6 +34,13 @@ import { ProductImage } from "@/StyledComponents/Products";
 import { PickupLocation } from "@/Types";
 import Link from "next/link";
 import toast from "react-hot-toast";
+import { getLocalOrders, LocalSavedOrder } from "@/utils/localOrders";
+import {
+  OrderProgressDetails,
+  RecentLocalOrdersBanner,
+  getPaymentBadgeColors,
+  getShippingBadgeColors,
+} from "@/Components/LocalOrderProgressModal";
 
 const ProductRatingWidget: React.FC<{ productId: number; initialRating: number | null }> = ({
   productId,
@@ -86,9 +93,26 @@ function OrderHistory() {
   const token = Cookies.get("access");
   const [mounted, setMounted] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [localOrders, setLocalOrders] = useState<LocalSavedOrder[]>([]);
+  const [selectedLocalOrder, setSelectedLocalOrder] = useState<LocalSavedOrder | null>(null);
 
   useEffect(() => {
     setMounted(true);
+    const syncLocal = () => {
+      const saved = getLocalOrders();
+      setLocalOrders(saved);
+      setSelectedLocalOrder((prev) => {
+        if (!saved.length) return null;
+        if (prev) {
+          const found = saved.find((o) => String(o.orderId) === String(prev.orderId));
+          if (found) return found;
+        }
+        return saved[0];
+      });
+    };
+    syncLocal();
+    window.addEventListener("sj-local-orders-updated", syncLocal);
+    return () => window.removeEventListener("sj-local-orders-updated", syncLocal);
   }, []);
 
   const {
@@ -202,8 +226,142 @@ function OrderHistory() {
     );
   }
 
-  // Auth Guard view
+  // Guest view: show locally saved browser orders if any exist, otherwise prompt to log in
   if (!token) {
+    if (localOrders.length > 0) {
+      return (
+        <Box sx={{ minHeight: "100vh", backgroundColor: "#fafafa", pb: 12 }}>
+          <Box
+            sx={{
+              backgroundColor: "#ffffff",
+              borderBottom: `1px solid ${alpha(theme.palette.divider, 0.08)}`,
+              py: { xs: 4, md: 5 },
+              mb: { xs: 4, md: 5 },
+            }}
+          >
+            <Container maxWidth="lg">
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 2 }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+                  <HistoryToggleOffOutlinedIcon sx={{ fontSize: "2.5rem", color: theme.palette.primary.main }} />
+                  <Box>
+                    <Typography variant="h3" sx={{ fontWeight: 800, color: "#18181b", fontSize: { xs: "1.8rem", md: "2.3rem" }, mb: 0.5 }}>
+                      Your Placed Orders
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: "#71717a", fontWeight: 500 }}>
+                      Saved locally in this browser — view live payment &amp; delivery progress anytime
+                    </Typography>
+                  </Box>
+                </Box>
+                <Button
+                  variant="outlined"
+                  onClick={() => router.push("/login?redirect=orderhistory")}
+                  sx={{ borderRadius: "30px", px: 3, textTransform: "none", fontWeight: 700 }}
+                >
+                  Log In for Account History
+                </Button>
+              </Box>
+            </Container>
+          </Box>
+
+          <Container maxWidth="lg">
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", md: "360px 1fr" },
+                gap: 4,
+                alignItems: "start",
+              }}
+            >
+              <Stack spacing={2}>
+                {localOrders.map((ord) => {
+                  const isActive = selectedLocalOrder && String(selectedLocalOrder.orderId) === String(ord.orderId);
+                  const payBadge = getPaymentBadgeColors(ord.paymentStatus);
+                  const shipBadge = getShippingBadgeColors(ord.shippingStatus);
+                  return (
+                    <Paper
+                      key={ord.orderId}
+                      onClick={() => setSelectedLocalOrder(ord)}
+                      sx={{
+                        p: 2.5,
+                        borderRadius: "20px",
+                        cursor: "pointer",
+                        border: "2px solid",
+                        borderColor: isActive ? theme.palette.primary.main : "rgba(0,0,0,0.06)",
+                        backgroundColor: isActive ? alpha(theme.palette.primary.main, 0.03) : "#ffffff",
+                        transition: "all 0.2s",
+                      }}
+                    >
+                      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1 }}>
+                        <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
+                          Order #{ord.orderId}
+                        </Typography>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 800, color: theme.palette.primary.main }}>
+                          Kes {ord.totalAmount.toLocaleString()}
+                        </Typography>
+                      </Box>
+                      <Typography variant="caption" sx={{ color: "#71717a", display: "block", mb: 1.5 }}>
+                        {ord.shopName || ord.shopSlug} • {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString() : "Recent"}
+                      </Typography>
+                      <Stack direction="row" spacing={1} flexWrap="wrap">
+                        <Chip
+                          label={payBadge.label}
+                          size="small"
+                          sx={{
+                            fontWeight: 700,
+                            fontSize: "0.72rem",
+                            backgroundColor: payBadge.bg,
+                            color: payBadge.color,
+                            border: `1px solid ${payBadge.border}`,
+                          }}
+                        />
+                        <Chip
+                          label={shipBadge.label}
+                          size="small"
+                          sx={{
+                            fontWeight: 700,
+                            fontSize: "0.72rem",
+                            backgroundColor: shipBadge.bg,
+                            color: shipBadge.color,
+                            border: `1px solid ${shipBadge.border}`,
+                          }}
+                        />
+                      </Stack>
+                    </Paper>
+                  );
+                })}
+              </Stack>
+
+              <Paper
+                sx={{
+                  p: { xs: 2.5, md: 4 },
+                  borderRadius: "24px",
+                  border: "1px solid rgba(0,0,0,0.06)",
+                  boxShadow: "0 12px 32px rgba(0,0,0,0.03)",
+                }}
+              >
+                {selectedLocalOrder && (
+                  <OrderProgressDetails
+                    order={selectedLocalOrder}
+                    onOrderUpdated={(updated) => {
+                      setSelectedLocalOrder(updated);
+                      setLocalOrders((prev) =>
+                        prev.map((o) => (String(o.orderId) === String(updated.orderId) ? updated : o))
+                      );
+                    }}
+                    onOrderRemoved={(removedId) => {
+                      const remaining = localOrders.filter((o) => String(o.orderId) !== String(removedId));
+                      setLocalOrders(remaining);
+                      setSelectedLocalOrder(remaining[0] || null);
+                    }}
+                  />
+                )}
+              </Paper>
+            </Box>
+          </Container>
+        </Box>
+      );
+    }
+
     return (
       <Box sx={{ minHeight: "100vh", backgroundColor: "#fafafa", display: "flex", alignItems: "center", justifyContent: "center", py: 10 }}>
         <Container maxWidth="sm">
@@ -276,6 +434,18 @@ function OrderHistory() {
 
       {/* Main Split-Screen Container */}
       <Container maxWidth="lg">
+        {localOrders.filter(
+          (lo) => !ordersList.some((ao: any) => String(ao.id) === String(lo.orderId))
+        ).length > 0 && (
+          <RecentLocalOrdersBanner
+            orders={localOrders.filter(
+              (lo) => !ordersList.some((ao: any) => String(ao.id) === String(lo.orderId))
+            )}
+            title="Recent Guest Orders Saved in This Browser"
+            subtitle="Track orders placed before logging in directly from here."
+            onOrdersChanged={setLocalOrders}
+          />
+        )}
         <Grid container spacing={4}>
           {/* Left Master List - Collapses slightly if an order details panel is open */}
           <Grid item xs={12} md={selectedOrder ? 4.8 : 12} sx={{ transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)" }}>

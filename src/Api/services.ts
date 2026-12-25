@@ -279,6 +279,26 @@ export const AuthApi = createApi({
         },
       }),
     }),
+    trackOrder: builder.query<
+      any,
+      { order_id: string | number; token?: string; receipt_token?: string; email?: string }
+    >({
+      query: ({ order_id, token, receipt_token, email }) => {
+        const headers: Record<string, string> = {};
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const params = new URLSearchParams();
+        if (receipt_token) params.append("token", receipt_token);
+        if (email) params.append("email", email);
+        const qs = params.toString();
+        return {
+          url: `cart/orders/${order_id}/track/${qs ? `?${qs}` : ""}`,
+          method: "GET",
+          headers,
+        };
+      },
+    }),
     getCheckoutHistory: builder.query({
       query: data => ({
         url: `cart/orders/past/`,
@@ -485,6 +505,8 @@ export const {
   useCheckoutCartMutation,
   useLipaNaMpesaMutation, // Added
   useGetOrderByIdQuery, // Added
+  useTrackOrderQuery,
+  useLazyTrackOrderQuery,
   useGetCheckoutHistoryQuery,
   useGetCompanyQuery,
   useCreateCompanyMutation,
