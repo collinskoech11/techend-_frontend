@@ -13,12 +13,26 @@ import {
   DialogContent,
   IconButton,
   CircularProgress,
+  TextField,
+  Alert,
+  Stack,
 } from "@mui/material";
 import CloseIcon from '@mui/icons-material/Close';
-import { useGetCheckoutHistoryQuery, useUpdatePaymentStatusMutation, useGetCompanyBySlugQuery, useLipaNaMpesaMutation, useGetOrderByIdQuery } from "@/Api/services";
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import {
+  useGetCheckoutHistoryQuery,
+  useMarkOrderPaymentMadeMutation,
+  useGetCompanyBySlugQuery,
+  useLipaNaMpesaMutation,
+  useGetOrderByIdQuery,
+} from "@/Api/services";
 import { CheckoutResponse, PickupLocation } from "@/Types";
 import toast from "react-hot-toast";
 import OrderDetailsCard from "@/Components/OrderDetailsCard";
+import {
+  ManualPaymentDetailsCard,
+  getCompanyManualPaymentOptions,
+} from "@/Components/ManualPaymentCard";
 
 function OrderDetailsPage() {
   const router = useRouter();
@@ -40,9 +54,11 @@ function OrderDetailsPage() {
   const [order, setOrder] = useState<CheckoutResponse | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [selectedLocationForMap, setSelectedLocationForMap] = useState<PickupLocation | null>(null);
+  const [paymentReference, setPaymentReference] = useState("");
 
-  const [updatePaymentStatus, { isLoading: isUpdating }] = useUpdatePaymentStatusMutation();
-  const { data: companyData, isLoading: companyDataLoading } = useGetCompanyBySlugQuery(shopname);
+  const [markOrderPaymentMade, { isLoading: isMarkingPaid }] = useMarkOrderPaymentMadeMutation();
+  const effectiveShopSlug = (order as any)?.company_slug || shopname;
+  const { data: companyData, isLoading: companyDataLoading } = useGetCompanyBySlugQuery(effectiveShopSlug);
 
   // M-Pesa specific states
   const [isMpesaPaymentInitiated, setIsMpesaPaymentInitiated] = useState(false);
@@ -121,15 +137,20 @@ function OrderDetailsPage() {
     setMapOpen(true);
   };
 
-  const handleConfirmPayment = async () => {
+  const handleMarkPaymentMade = async () => {
     if (!order) return;
 
     try {
-      await updatePaymentStatus({ token: Cookies.get("access"), pk: order.id }).unwrap();
-      toast.success("Payment confirmed successfully!");
+      const res = await markOrderPaymentMade({
+        order_id: order.id,
+        token: Cookies.get("access"),
+        payment_method: order.payment_method,
+        payment_reference: paymentReference.trim() || undefined,
+      }).unwrap();
+      toast.success(res?.detail || "Shop owner/manager has been notified to verify your payment!");
       refetch();
-    } catch (error) {
-      toast.error("Failed to confirm payment. Please try again.");
+    } catch (error: any) {
+      toast.error(error?.data?.detail || "Failed to notify shop about your payment. Please try again.");
     }
   };
 
@@ -196,29 +217,38 @@ function OrderDetailsPage() {
                   {(order as any).discount_label || "Return Client Discount"}: - Kes {Number((order as any).discount_amount).toLocaleString()}
                 </Typography>
               )}
-              <Typography variant="h6" gutterBottom sx={{ mt: 2 }}>Company Payment Details:</Typography>
+              <Typography variant="h6" gutterBottom sx={{ mt: 2 }}>Shop Payment Details:</Typography>
               {companyDataLoading ? (
                 <Typography>Loading payment details...</Typography>
               ) : companyData ? (
                 <Box>
-                  {companyData.payment_method === "mpesa_till" && (
-                    <Typography variant="body1">M-Pesa Till Number: <b>{companyData.mpesa_till_number}</b></Typography>
-                  )}
-                  {companyData.payment_method === "mpesa_paybill" && (
-                    <>
-                      <Typography variant="body1">M-Pesa Paybill Number: <b>{companyData.mpesa_paybill_number}</b></Typography>
-                      <Typography variant="body1">M-Pesa Account Number: <b>{companyData.mpesa_account_number}</b></Typography>
-                    </>
-                  )}
-                  {companyData.payment_method === "mpesa_send_money" && (
-                    <Typography variant="body1">M-Pesa Phone Number: <b>{companyData.mpesa_phone_number}</b></Typography>
-                  )}
-                  {companyData.payment_method === "pochi_la_biashara" && (
-                    <Typography variant="body1">Pochi la Biashara Number: <b>{companyData.mpesa_phone_number}</b></Typography>
-                  )}
-                  {!companyData.payment_method && (
-                    <Typography>No specific payment method configured for this company.</Typography>
-                  )}
+                  {(() => {
+                    const manualOpts = getCompanyManualPaymentOptions(companyData);
+                    const matchedOpt =
+                      manualOpts.find((o) => o.type === order.payment_method) || manualOpts[0];
+                    if (matchedOpt) {
+                      return (
+                        <ManualPaymentDetailsCard
+                          option={matchedOpt}
+                          amount={Number(order.total_amount || 0)}
+                          orderId={order.id}
+                          shopName={companyData.name}
+                        />
+                      );
+                    }
+                    if (companyData.has_mpesa_credentials) {
+                      return (
+                        <Alert severity="info" sx={{ borderRadius: "10px" }}>
+                          Pay instantly via M-Pesa STK Push using the button below.
+                        </Alert>
+                      );
+                    }
+                    return (
+                      <Typography variant="body2" color="text.secondary">
+                        No manual payment details configured for this shop.
+                      </Typography>
+                    );
+                  })()}
                 </Box>
               ) : (
                 <Typography>Could not load company payment details.</Typography>
@@ -231,10 +261,22 @@ function OrderDetailsPage() {
                     color="success"
                     fullWidth
                     disabled
+                    startIcon={<CheckCircleIcon />}
                   >
                     Payment Confirmed
                   </Button>
-                ) : order.payment_method === "mpesa" && order.payment_status === "Pending" ? (
+                ) : order.payment_status === "Awaiting Confirmation" || (order as any).payment_marked_by_customer ? (
+                  <Alert severity="warning" sx={{ borderRadius: "10px" }}>
+                    <strong>Payment Reported — Awaiting Shop Confirmation.</strong>
+                    <br />
+                    The shop owner/manager has been alerted to verify your payment and mark this order as Paid.
+                    {(order as any).customer_payment_reference && (
+                      <Box sx={{ mt: 0.75 }}>
+                        Reference submitted: <strong>{(order as any).customer_payment_reference}</strong>
+                      </Box>
+                    )}
+                  </Alert>
+                ) : companyData?.has_mpesa_credentials && order.payment_method === "mpesa" && order.payment_status === "Pending" ? (
                   <Button
                     variant="contained"
                     sx={{
@@ -245,21 +287,33 @@ function OrderDetailsPage() {
                     disabled={isMpesaPaymentInitiated}
                     fullWidth
                   >
-                    {isMpesaPaymentInitiated ? "Waiting for Payment..." : "Pay with M-Pesa"}
+                    {isMpesaPaymentInitiated ? "Waiting for Payment..." : "Pay with M-Pesa STK Push"}
                   </Button>
                 ) : (
-                  <Button
-                    variant="contained"
-                    sx={{
-                      backgroundColor: theme.palette.primary.main,
-                      "&:hover": { backgroundColor: theme.palette.primary.dark },
-                    }}
-                    onClick={handleConfirmPayment} // Keep existing for other pending methods
-                    disabled={isUpdating}
-                    fullWidth
-                  >
-                    {isUpdating ? "Confirming..." : "Confirm Payment"}
-                  </Button>
+                  <Stack spacing={2}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="M-Pesa Confirmation Code (Optional)"
+                      placeholder="e.g. SHK4X9P2LM"
+                      value={paymentReference}
+                      onChange={(e) => setPaymentReference(e.target.value)}
+                      helperText="Enter your M-Pesa transaction code to help the shop verify faster"
+                    />
+                    <Button
+                      variant="contained"
+                      sx={{
+                        backgroundColor: theme.palette.primary.main,
+                        "&:hover": { backgroundColor: theme.palette.primary.dark },
+                        fontWeight: 700,
+                      }}
+                      onClick={handleMarkPaymentMade}
+                      disabled={isMarkingPaid}
+                      fullWidth
+                    >
+                      {isMarkingPaid ? "Notifying Shop..." : "I Have Made the Payment"}
+                    </Button>
+                  </Stack>
                 )}
               </Box>
             </Paper>

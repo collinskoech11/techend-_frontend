@@ -12,13 +12,21 @@ import {
   useGetPickupLocationsQuery,
   useGetDeliveryLocationsQuery,
   useCheckReturnClientDiscountMutation,
+  useMarkOrderPaymentMadeMutation,
 } from "@/Api/services";
-import { GuestOrderResponse } from "@/Types";
+import { GuestOrderResponse, ManualPaymentOption } from "@/Types";
+import {
+  ManualPaymentDetailsCard,
+  getCompanyManualPaymentOptions,
+  getPaymentMethodDisplayLabel,
+  isManualPaymentMethod,
+} from "@/Components/ManualPaymentCard";
 import Cookies from "js-cookie";
 import toast from "react-hot-toast";
 import { useForm, Controller } from "react-hook-form";
 import { z } from "zod";
 import { useCart } from "@/contexts/CartContext";
+import { downloadOrderReceiptPdf } from "@/utils/receiptPdf";
 import {
   Breadcrumbs,
   Link,
@@ -48,13 +56,16 @@ import {
   Autocomplete,
   FormControlLabel,
   Checkbox,
+  Alert,
 } from "@mui/material";
 import CloseIcon from '@mui/icons-material/Close';
 import LocationOnIcon from '@mui/icons-material/LocationOn';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import CreditCardIcon from '@mui/icons-material/CreditCard';
 import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
+import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
+import PaymentsIcon from '@mui/icons-material/Payments';
+import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import MapIcon from '@mui/icons-material/Map';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -250,25 +261,130 @@ const MapPinWidget = ({ value, onChange }: { value: string; onChange: (val: stri
   );
 };
 
+interface CheckoutPaymentOption {
+  value: string;
+  label: string;
+  desc: string;
+  icon: any;
+  isManual: boolean;
+  manualOption?: ManualPaymentOption;
+}
+
+const buildShopPaymentOptions = (companyData: any): CheckoutPaymentOption[] => {
+  const options: CheckoutPaymentOption[] = [];
+  const hasMpesaStk = Boolean(companyData?.has_mpesa_credentials);
+  const manualOptions = getCompanyManualPaymentOptions(companyData);
+
+  if (hasMpesaStk) {
+    options.push({
+      value: "mpesa",
+      label: "M-Pesa STK Push",
+      desc: "Pay instantly via your Safaricom SIM card push notifications",
+      icon: PhoneIphoneIcon,
+      isManual: false,
+    });
+  }
+
+  manualOptions.forEach((opt) => {
+    if (opt.type === "mpesa_till") {
+      options.push({
+        value: "mpesa_till",
+        label: opt.label || "M-Pesa Buy Goods (Till)",
+        desc: `Pay directly to Till Number ${opt.till_number} via Lipa na M-Pesa`,
+        icon: StorefrontIcon,
+        isManual: true,
+        manualOption: opt,
+      });
+    } else if (opt.type === "mpesa_paybill") {
+      options.push({
+        value: "mpesa_paybill",
+        label: opt.label || "M-Pesa Paybill",
+        desc: `Paybill ${opt.paybill_number}${opt.account_number ? ` • Account: ${opt.account_number}` : ""} — Pay via M-Pesa Paybill`,
+        icon: AccountBalanceIcon,
+        isManual: true,
+        manualOption: opt,
+      });
+    } else if (opt.type === "pochi_la_biashara") {
+      options.push({
+        value: "pochi_la_biashara",
+        label: opt.label || "Pochi la Biashara",
+        desc: `Send directly to Pochi number ${opt.phone_number}`,
+        icon: AccountBalanceWalletIcon,
+        isManual: true,
+        manualOption: opt,
+      });
+    } else {
+      options.push({
+        value: "mpesa_send_money",
+        label: opt.label || "M-Pesa Send Money",
+        desc: `Send directly to M-Pesa phone number ${opt.phone_number}`,
+        icon: PhoneIphoneIcon,
+        isManual: true,
+        manualOption: opt,
+      });
+    }
+  });
+
+  if (options.length === 0) {
+    options.push({
+      value: "pay_on_delivery",
+      label: "Arrange Payment with Shop",
+      desc: "This shop has not configured online or manual M-Pesa payment details yet. You can place your order and settle payment directly with the shop.",
+      icon: PaymentsIcon,
+      isManual: false,
+    });
+  }
+
+  return options;
+};
+
 // --- Order Successful Component --- //
 const OrderSuccessScreen = ({ 
   orderId, 
   guestEmail, 
   guestPassword, 
+  receiptToken,
   cartData, 
   formData, 
   shopname, 
-  paymentStatus
+  paymentStatus,
+  companyData,
 }: { 
   orderId: string; 
   guestEmail?: string; 
   guestPassword?: string; 
+  receiptToken?: string;
   cartData: any; 
   formData: any; 
   shopname: string; 
   paymentStatus?: string;
+  companyData?: any;
 }) => {
   const router = useRouter();
+  const theme = useTheme();
+  const [isDownloadingReceipt, setIsDownloadingReceipt] = useState(false);
+  const [markOrderPaymentMade, { isLoading: isMarkingPayment }] = useMarkOrderPaymentMadeMutation();
+
+  const initialMarked = Boolean(
+    formData?.payment_marked_by_customer ||
+    paymentStatus === "Awaiting Confirmation"
+  );
+  const [hasMarkedPayment, setHasMarkedPayment] = useState<boolean>(initialMarked);
+  const [localPaymentStatus, setLocalPaymentStatus] = useState<string>(
+    paymentStatus || (initialMarked ? "Awaiting Confirmation" : "Pending")
+  );
+  const [paymentReferenceInput, setPaymentReferenceInput] = useState<string>(
+    formData?.customer_payment_reference || ""
+  );
+
+  useEffect(() => {
+    if (paymentStatus) {
+      setLocalPaymentStatus(paymentStatus);
+      if (paymentStatus === "Awaiting Confirmation") {
+        setHasMarkedPayment(true);
+      }
+    }
+  }, [paymentStatus]);
 
   const itemsSubtotal = useMemo(() => {
     if (!cartData) return 0;
@@ -293,75 +409,112 @@ const OrderSuccessScreen = ({
   const discountLabel = formData?.discountLabel || "Return Client Discount";
   const orderTotal = Math.max(0, itemsSubtotal - discountAmount) + deliveryFee;
 
-  const isPaid = useMemo(() => {
-    return paymentStatus === "Paid" || formData?.payment_method !== "mpesa";
-  }, [paymentStatus, formData]);
-
+  const isPaid = localPaymentStatus === "Paid";
   const amountPaid = isPaid ? orderTotal : 0;
   const balance = orderTotal - amountPaid;
 
-  const downloadReceipt = () => {
-    const formattedDate = new Date().toLocaleDateString("en-KE", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit"
-    });
-    
-    const fulfillmentMethodText = formData?.fulfillmentType === "pickup" ? "STORE PICKUP" : "DOORSTEP DELIVERY";
-    const fulfillmentDetailText = formData?.fulfillmentType === "pickup"
-      ? `Pickup Store    : ${formData?.pickupLocationName || "Shop Location"}`
-      : `Delivery Area   : ${formData?.deliveryLocationName || "Standard Delivery"}`;
+  const manualOptions = useMemo(() => getCompanyManualPaymentOptions(companyData), [companyData]);
+  const activeManualOption = useMemo(() => {
+    if (!manualOptions.length) return null;
+    return manualOptions.find((o) => o.type === formData?.payment_method) || manualOptions[0];
+  }, [manualOptions, formData?.payment_method]);
 
-    const receiptText = `
-==================================================
-                 SOKOJUNCTION RECEIPT             
-==================================================
-Order Reference : #${orderId}
-Shop            : ${shopname.toUpperCase()}
-Date            : ${formattedDate}
-Payment Method  : ${formData?.payment_method?.toUpperCase()}
-Payment Status  : ${isPaid ? "PAID" : "PENDING"}
---------------------------------------------------
-CUSTOMER DETAILS:
-Name            : ${formData?.firstName} ${formData?.lastName}
-Phone           : ${formData?.phoneNumber}
-Fulfillment     : ${fulfillmentMethodText}
-${fulfillmentDetailText}
-Address         : ${formData?.address || "N/A"}, ${formData?.city || ""}
-${formData?.pinnedLocation ? `Coordinates     : ${formData.pinnedLocation}\n` : ""}--------------------------------------------------
-ITEMS PURCHASED:
-${cartData?.items?.map((item: any) => {
-  const basePrice = item.product.on_sale ? parseFloat(item.product.discounted_price) : parseFloat(item.product.price);
-  const customFee = item.is_customized
-    ? parseFloat(item.effective_customization_price ?? item.customization_price ?? item.product?.customization_price ?? 0)
-    : 0;
-  const price = basePrice + customFee;
-  const customSuffix = item.is_customized ? ` [Customized +Kes ${customFee.toLocaleString()}]` : "";
-  const nameLine = `${item.product.title}${customSuffix}`;
-  const qtyLine = `Qty: ${item.quantity}`.padEnd(10);
-  const priceLine = `Kes ${(price * item.quantity).toLocaleString()}`;
-  return `${nameLine.padEnd(30)} ${qtyLine} ${priceLine}`;
-}).join("\n")}
---------------------------------------------------
-Items Subtotal  : Kes ${itemsSubtotal.toLocaleString()}
-${discountAmount > 0 ? `${discountLabel.padEnd(16)}: - Kes ${discountAmount.toLocaleString()}\n` : ""}Delivery Fee    : ${deliveryFee > 0 ? `Kes ${deliveryFee.toLocaleString()}` : "FREE"}
-Order Total     : Kes ${orderTotal.toLocaleString()}
-Amount Paid     : Kes ${amountPaid.toLocaleString()}
-Remaining Bal.  : Kes ${balance.toLocaleString()}
-==================================================
-    Thank you for shopping with Sokojunction!     
-==================================================
-`;
-    const blob = new Blob([receiptText], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Receipt_Order_${orderId}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const showManualPaymentAction = !isPaid && Boolean(activeManualOption || isManualPaymentMethod(formData?.payment_method));
+
+  const handleMarkPaymentMade = async () => {
+    try {
+      const res = await markOrderPaymentMade({
+        order_id: orderId,
+        token: Cookies.get("access") || undefined,
+        receipt_token: receiptToken || formData?.receiptToken || undefined,
+        email: guestEmail || formData?.email || undefined,
+        payment_method: formData?.payment_method || activeManualOption?.type,
+        payment_reference: paymentReferenceInput.trim() || undefined,
+      }).unwrap();
+      setHasMarkedPayment(true);
+      setLocalPaymentStatus(res?.payment_status || "Awaiting Confirmation");
+      toast.success(res?.detail || "Shop owner/manager has been alerted to verify your payment!");
+    } catch (err: any) {
+      toast.error(extractErrorMessage(err));
+    }
+  };
+
+  const downloadReceipt = async () => {
+    if (isDownloadingReceipt) return;
+    setIsDownloadingReceipt(true);
+    try {
+      const fulfillmentType: "pickup" | "delivery" =
+        formData?.fulfillmentType === "pickup" ? "pickup" : "delivery";
+      const fulfillmentDetail =
+        fulfillmentType === "pickup"
+          ? `Pickup Store: ${formData?.pickupLocationName || "Shop Location"}`
+          : `Delivery Area: ${formData?.deliveryLocationName || "Standard Delivery"}`;
+
+      const parsedItems = (cartData?.items || []).map((item: any) => {
+        const basePrice = item.product.on_sale
+          ? parseFloat(item.product.discounted_price)
+          : parseFloat(item.product.price);
+        const customFee = item.is_customized
+          ? parseFloat(
+              item.effective_customization_price ??
+                item.customization_price ??
+                item.product?.customization_price ??
+                0
+            )
+          : 0;
+        const unitPrice = basePrice + customFee;
+        const quantity = parseInt(item.quantity, 10) || 1;
+        const customizationNote = item.is_customized
+          ? `Customized (+Kes ${customFee.toLocaleString()}/unit)${
+              item.customization_notes ? ` - ${item.customization_notes}` : ""
+            }`
+          : undefined;
+        return {
+          title: item.product.title || "Item",
+          quantity,
+          unitPrice,
+          lineTotal: unitPrice * quantity,
+          customizationNote,
+        };
+      });
+
+      const resolvedAddress = [formData?.address, formData?.city].filter(Boolean).join(", ");
+      const resolvedEmail = guestEmail || formData?.email || "";
+
+      await downloadOrderReceiptPdf({
+        orderId,
+        authToken: Cookies.get("access") || null,
+        receiptToken: receiptToken || formData?.receiptToken || null,
+        guestEmail: resolvedEmail || null,
+        fallbackData: {
+          orderId,
+          shopName: shopname,
+          customerName: `${formData?.firstName || ""} ${formData?.lastName || ""}`.trim() || "Valued Customer",
+          customerPhone: formData?.phoneNumber || "",
+          customerEmail: resolvedEmail,
+          paymentMethod: getPaymentMethodDisplayLabel(formData?.payment_method || ""),
+          paymentStatus: localPaymentStatus || (isPaid ? "Paid" : "Pending"),
+          fulfillmentType,
+          fulfillmentDetail,
+          address: resolvedAddress,
+          pinnedLocation: formData?.pinnedLocation || "",
+          items: parsedItems,
+          itemsSubtotal,
+          discountAmount,
+          discountLabel,
+          deliveryFee,
+          orderTotal,
+          amountPaid,
+          balance,
+        },
+      });
+      toast.success("Receipt PDF downloaded!");
+    } catch (err) {
+      console.error("Failed to download receipt PDF:", err);
+      toast.error("Could not download receipt PDF. Please try again.");
+    } finally {
+      setIsDownloadingReceipt(false);
+    }
   };
 
   return (
@@ -386,9 +539,115 @@ Remaining Bal.  : Kes ${balance.toLocaleString()}
         <Typography variant="h3" align="center" sx={{ fontWeight: 900, color: "#18181b", fontSize: { xs: "1.8rem", md: "2.4rem" }, mb: 1 }}>
           Order Placed Successfully!
         </Typography>
-        <Typography variant="body1" align="center" sx={{ color: "#71717a", maxWidth: 500, mx: "auto", mb: 4 }}>
-          Thank you for your purchase. Your order has been received and is being processed.
+        <Typography variant="body1" align="center" sx={{ color: "#71717a", maxWidth: 520, mx: "auto", mb: 2.5 }}>
+          {isPaid
+            ? "Thank you for your purchase. Your payment is confirmed and your order is being processed."
+            : hasMarkedPayment
+            ? "We have notified the shop owner/manager to verify your payment. Once confirmed, your order will be marked as Paid."
+            : "Thank you for your order. Please complete payment using the shop's payment details below and let the shop know once paid."}
         </Typography>
+
+        <Box sx={{ display: "flex", justifyContent: "center", mb: 3 }}>
+          <Chip
+            label={
+              isPaid
+                ? "Payment Confirmed (Paid)"
+                : hasMarkedPayment
+                ? "Awaiting Shop Payment Confirmation"
+                : "Payment Pending"
+            }
+            color={isPaid ? "success" : hasMarkedPayment ? "warning" : "default"}
+            sx={{ fontWeight: 800, px: 1.5, py: 0.5, borderRadius: "999px" }}
+          />
+        </Box>
+
+        {/* Manual Payment Instructions & Customer Confirmation Action */}
+        {showManualPaymentAction && (
+          <Box sx={{ mb: 4 }}>
+            {hasMarkedPayment ? (
+              <Alert
+                severity="success"
+                icon={<NotificationsActiveIcon />}
+                sx={{ borderRadius: "16px", p: 2, border: "1px solid rgba(16,185,129,0.3)" }}
+              >
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.5 }}>
+                  Payment Notification Sent to Shop!
+                </Typography>
+                <Typography variant="body2">
+                  The shop owner/manager has been alerted to check your payment for Order #{orderId}. Once verified, your order will be marked as <strong>Paid</strong> and your official receipt will be emailed to you.
+                </Typography>
+                {paymentReferenceInput.trim() && (
+                  <Typography variant="caption" sx={{ display: "block", mt: 1, fontWeight: 700 }}>
+                    Submitted M-Pesa Reference: {paymentReferenceInput.trim()}
+                  </Typography>
+                )}
+              </Alert>
+            ) : (
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 3,
+                  borderRadius: "18px",
+                  borderColor: alpha(theme.palette.primary.main, 0.35),
+                  backgroundColor: "#fff",
+                }}
+              >
+                <Stack spacing={2.5}>
+                  {activeManualOption && (
+                    <ManualPaymentDetailsCard
+                      option={activeManualOption}
+                      amount={orderTotal}
+                      orderId={orderId}
+                      shopName={companyData?.name || shopname}
+                    />
+                  )}
+                  <Box>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 800, color: "#18181b", mb: 1 }}>
+                      Done paying? Alert the shop to confirm your payment
+                    </Typography>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="M-Pesa Confirmation Code / Reference (Optional)"
+                      placeholder="e.g. SHK4X9P2LM"
+                      value={paymentReferenceInput}
+                      onChange={(e) => setPaymentReferenceInput(e.target.value)}
+                      helperText="Adding your M-Pesa code helps the shop owner verify your payment faster."
+                      InputProps={{ sx: { borderRadius: "10px" } }}
+                      sx={{ mb: 2 }}
+                    />
+                    <Button
+                      variant="contained"
+                      size="large"
+                      fullWidth
+                      disabled={isMarkingPayment}
+                      startIcon={
+                        isMarkingPayment ? (
+                          <CircularProgress size={18} color="inherit" />
+                        ) : (
+                          <CheckCircleIcon />
+                        )
+                      }
+                      onClick={handleMarkPaymentMade}
+                      sx={{
+                        borderRadius: "12px",
+                        textTransform: "none",
+                        fontWeight: 800,
+                        py: 1.4,
+                        backgroundColor: theme.palette.primary.main,
+                        "&:hover": { backgroundColor: theme.palette.primary.dark },
+                      }}
+                    >
+                      {isMarkingPayment
+                        ? "Alerting Shop Owner..."
+                        : "I Have Made the Payment"}
+                    </Button>
+                  </Box>
+                </Stack>
+              </Paper>
+            )}
+          </Box>
+        )}
 
         {/* Guest credentials card */}
         {guestEmail && guestPassword && (
@@ -529,8 +788,10 @@ Remaining Bal.  : Kes ${balance.toLocaleString()}
             size="large"
             sx={{ borderRadius: "12px", textTransform: "none", fontWeight: 700, px: 4 }}
             onClick={downloadReceipt}
+            disabled={isDownloadingReceipt}
+            startIcon={isDownloadingReceipt ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
-            Download Receipt
+            {isDownloadingReceipt ? "Preparing PDF..." : "Download Receipt"}
           </Button>
           <Button
             variant="outlined"
@@ -602,6 +863,8 @@ const checkoutSchema = z.object({
   payment_method: z.string().min(2, "Payment method is required"),
   pinnedLocation: z.string().optional(),
   send_email_updates: z.boolean().optional(),
+  payment_marked_by_customer: z.boolean().optional(),
+  customer_payment_reference: z.string().optional(),
 }).superRefine((data, ctx) => {
   if (data.fulfillmentType === "delivery") {
     if (!data.address || typeof data.address !== "string" || data.address.trim().length < 3) {
@@ -653,7 +916,7 @@ const AuthenticatedCheckout = () => {
   const [isProcessingMpesa, setIsProcessingMpesa] = useState(false);
 
   // Success screen states
-  const [successOrder, setSuccessOrder] = useState<{ orderId: string; formData: any; cartData: any } | null>(null);
+  const [successOrder, setSuccessOrder] = useState<{ orderId: string; formData: any; cartData: any; paymentStatus?: string } | null>(null);
   const [lastSubmittedFormData, setLastSubmittedFormData] = useState<any>(null);
   const [lastCartData, setLastCartData] = useState<any>(null);
 
@@ -697,8 +960,31 @@ const AuthenticatedCheckout = () => {
       delivery_location: null,
       pickup_location: null,
       send_email_updates: false,
+      payment_marked_by_customer: false,
+      customer_payment_reference: "",
     },
   });
+
+  const hasMpesaStkCredentials = Boolean(companyData?.has_mpesa_credentials);
+  const availablePaymentOptions = useMemo(
+    () => buildShopPaymentOptions(companyData),
+    [companyData]
+  );
+
+  const currentPaymentMethod = watch("payment_method");
+
+  useEffect(() => {
+    if (!companyData || availablePaymentOptions.length === 0) return;
+    const isCurrentValid = availablePaymentOptions.some((opt) => opt.value === currentPaymentMethod);
+    if (!isCurrentValid) {
+      setValue("payment_method", availablePaymentOptions[0].value);
+    }
+  }, [companyData, availablePaymentOptions, currentPaymentMethod, setValue]);
+
+  const selectedPaymentOption = useMemo(
+    () => availablePaymentOptions.find((opt) => opt.value === currentPaymentMethod) || availablePaymentOptions[0],
+    [availablePaymentOptions, currentPaymentMethod]
+  );
 
   const { data: cart_data } = useGetCartQuery({ token: Cookies.get("access"), company_name: shopname });
 
@@ -836,6 +1122,7 @@ const AuthenticatedCheckout = () => {
         ? (selectedPickupStore?.address || "Store Pickup")
         : (formData.address || "") + (formData.pinnedLocation ? ` [Map: ${formData.pinnedLocation}]` : "");
 
+      const isManualSelected = isManualPaymentMethod(formData.payment_method);
       const orderPayload = {
         firstName: formData.firstName,
         lastName: formData.lastName,
@@ -849,6 +1136,8 @@ const AuthenticatedCheckout = () => {
         pickup_location: formData.fulfillmentType === "pickup" ? (formData.pickup_location || null) : null,
         delivery_location: formData.fulfillmentType === "delivery" ? (formData.delivery_location || null) : null,
         send_email_updates: !!formData.send_email_updates,
+        payment_marked_by_customer: isManualSelected ? Boolean(formData.payment_marked_by_customer) : false,
+        customer_payment_reference: isManualSelected ? (formData.customer_payment_reference || "").trim() || undefined : undefined,
       };
 
       const enrichedFormData = {
@@ -874,9 +1163,10 @@ const AuthenticatedCheckout = () => {
         ...enrichedFormData,
         discountAmount: appliedDiscountAmount,
         discountLabel: appliedDiscountLabel,
+        receiptToken: response?.receipt_token,
       };
 
-      if (formData.payment_method === "mpesa") {
+      if (formData.payment_method === "mpesa" && hasMpesaStkCredentials) {
         setLastSubmittedFormData(receiptFormData);
         setLastCartData(cart_data);
         setIsProcessingMpesa(true);
@@ -887,11 +1177,16 @@ const AuthenticatedCheckout = () => {
         setShowMpesaModal(true);
         toast.success("STK Push sent to your phone. Please complete the payment.");
       } else {
-        toast.success("Order Placed Successfully!");
+        toast.success(
+          orderPayload.payment_marked_by_customer
+            ? "Order placed! Shop owner/manager has been alerted to verify your payment."
+            : "Order Placed Successfully!"
+        );
         setSuccessOrder({
           orderId: response.order_id,
           formData: receiptFormData,
           cartData: cart_data,
+          paymentStatus: response?.payment_status,
         });
       }
     } catch (error: any) {
@@ -905,10 +1200,12 @@ const AuthenticatedCheckout = () => {
     return (
       <OrderSuccessScreen 
         orderId={successOrder.orderId}
+        receiptToken={successOrder.formData?.receiptToken}
         cartData={successOrder.cartData}
         formData={successOrder.formData}
         shopname={shopname}
-        paymentStatus={mpesaOrderDetails?.payment_status}
+        paymentStatus={mpesaOrderDetails?.payment_status || successOrder.paymentStatus}
+        companyData={companyData}
       />
     );
   }
@@ -1318,72 +1615,140 @@ const AuthenticatedCheckout = () => {
                 Select Payment Method
               </Typography>
               <Typography variant="body2" sx={{ color: "#71717a", mt: 0.5 }}>
-                Choose how you would like to settle this order securely.
+                {hasMpesaStkCredentials
+                  ? "Choose how you would like to settle this order securely."
+                  : "Use the shop's configured payment option below to settle your order."}
               </Typography>
             </Box>
 
-            <FormControl component="fieldset" fullWidth>
-              <RadioGroup
-                row
-                name="auth_payment_method"
-                value={watch("payment_method")}
-                onChange={(e) => setValue("payment_method", e.target.value)}
-              >
-                <Box sx={{ display: "grid", gridTemplateColumns: "1fr", gap: 2, width: "100%" }}>
-                  {[
-                    { value: "mpesa", label: "M-Pesa STK Push", desc: "Pay instantly via your Safaricom SIM card push notifications", icon: PhoneIphoneIcon },
-                    { value: "card", label: "Debit or Credit Card", desc: "Visa, Mastercard, or American Express cards", icon: CreditCardIcon },
-                    { value: "paypal", label: "PayPal Express", desc: "Pay with your secure PayPal wallet balance or bank link", icon: AccountBalanceWalletIcon },
-                  ].map((pm) => {
-                    const isSelected = watch("payment_method") === pm.value;
-                    return (
-                      <Box
-                        key={pm.value}
-                        onClick={() => setValue("payment_method", pm.value)}
-                        sx={{
-                          border: "2px solid",
-                          borderColor: isSelected ? theme.palette.primary.main : "rgba(0,0,0,0.08)",
-                          borderRadius: "16px",
-                          p: 2.5,
-                          display: "flex",
-                          alignItems: "flex-start",
-                          gap: 2,
-                          backgroundColor: isSelected ? alpha(theme.palette.primary.main, 0.03) : "#ffffff",
-                          cursor: "pointer",
-                          transition: "all 0.2s",
-                          "&:hover": { borderColor: theme.palette.primary.main },
-                        }}
-                      >
-                        <Radio checked={isSelected} sx={{ p: 0.5 }} />
-                        <Box sx={{ flexGrow: 1 }}>
-                          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                            <pm.icon sx={{ fontSize: "1.3rem", color: isSelected ? theme.palette.primary.main : "text.secondary" }} />
-                            <Typography variant="body1" sx={{ fontWeight: 800, color: "#18181b" }}>{pm.label}</Typography>
-                          </Box>
-                          <Typography variant="caption" sx={{ color: "text.secondary", mt: 0.5, display: "block" }}>{pm.desc}</Typography>
-                        </Box>
-                      </Box>
-                    );
-                  })}
-                </Box>
-              </RadioGroup>
-            </FormControl>
-
-            {watch("payment_method") === "mpesa" && (
-              <Box sx={{ mt: 1 }}>
-                <Typography variant="body2" sx={{ fontWeight: 600, color: "text.secondary", mb: 0.5 }}>
-                  M-Pesa Phone Number (for STK Push prompt)
+            {companyDataLoading ? (
+              <Box sx={{ display: "flex", alignItems: "center", gap: 2, py: 3 }}>
+                <CircularProgress size={24} />
+                <Typography variant="body2" color="text.secondary">
+                  Loading shop payment options...
                 </Typography>
-                <TextField
-                  fullWidth
-                  variant="outlined"
-                  placeholder="e.g. 0712345678 or 254712345678"
-                  {...register("phoneNumber")}
-                  error={!!errors.phoneNumber}
-                  helperText={errors.phoneNumber?.message || "We will trigger the Safaricom PIN prompt on this phone"}
-                  InputProps={{ sx: { borderRadius: "12px" } }}
-                />
               </Box>
+            ) : (
+              <>
+                <FormControl component="fieldset" fullWidth>
+                  <RadioGroup
+                    row
+                    name="auth_payment_method"
+                    value={watch("payment_method")}
+                    onChange={(e) => setValue("payment_method", e.target.value)}
+                  >
+                    <Box sx={{ display: "grid", gridTemplateColumns: "1fr", gap: 2, width: "100%" }}>
+                      {availablePaymentOptions.map((pm) => {
+                        const isSelected = watch("payment_method") === pm.value;
+                        const IconComponent = pm.icon;
+                        return (
+                          <Box
+                            key={pm.value}
+                            onClick={() => setValue("payment_method", pm.value)}
+                            sx={{
+                              border: "2px solid",
+                              borderColor: isSelected ? theme.palette.primary.main : "rgba(0,0,0,0.08)",
+                              borderRadius: "16px",
+                              p: 2.5,
+                              display: "flex",
+                              alignItems: "flex-start",
+                              gap: 2,
+                              backgroundColor: isSelected ? alpha(theme.palette.primary.main, 0.03) : "#ffffff",
+                              cursor: "pointer",
+                              transition: "all 0.2s",
+                              "&:hover": { borderColor: theme.palette.primary.main },
+                            }}
+                          >
+                            <Radio checked={isSelected} sx={{ p: 0.5 }} />
+                            <Box sx={{ flexGrow: 1 }}>
+                              <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                                <IconComponent sx={{ fontSize: "1.3rem", color: isSelected ? theme.palette.primary.main : "text.secondary" }} />
+                                <Typography variant="body1" sx={{ fontWeight: 800, color: "#18181b" }}>{pm.label}</Typography>
+                                {pm.isManual && (
+                                  <Chip
+                                    label="Direct to Shop"
+                                    size="small"
+                                    sx={{ fontWeight: 700, height: 22, fontSize: "0.7rem" }}
+                                  />
+                                )}
+                              </Box>
+                              <Typography variant="caption" sx={{ color: "text.secondary", mt: 0.5, display: "block" }}>{pm.desc}</Typography>
+                            </Box>
+                          </Box>
+                        );
+                      })}
+                    </Box>
+                  </RadioGroup>
+                </FormControl>
+
+                {hasMpesaStkCredentials && watch("payment_method") === "mpesa" && (
+                  <Box sx={{ mt: 1 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600, color: "text.secondary", mb: 0.5 }}>
+                      M-Pesa Phone Number (for STK Push prompt)
+                    </Typography>
+                    <TextField
+                      fullWidth
+                      variant="outlined"
+                      placeholder="e.g. 0712345678 or 254712345678"
+                      {...register("phoneNumber")}
+                      error={!!errors.phoneNumber}
+                      helperText={errors.phoneNumber?.message || "We will trigger the Safaricom PIN prompt on this phone"}
+                      InputProps={{ sx: { borderRadius: "12px" } }}
+                    />
+                  </Box>
+                )}
+
+                {selectedPaymentOption?.isManual && selectedPaymentOption.manualOption && (
+                  <Stack spacing={2}>
+                    <ManualPaymentDetailsCard
+                      option={selectedPaymentOption.manualOption}
+                      amount={totalAmount}
+                      shopName={companyData?.name || shopname}
+                    />
+                    <Paper
+                      variant="outlined"
+                      sx={{
+                        p: 2,
+                        borderRadius: "14px",
+                        borderColor: watch("payment_marked_by_customer") ? "#10b981" : "rgba(0,0,0,0.1)",
+                        backgroundColor: watch("payment_marked_by_customer") ? "rgba(16,185,129,0.05)" : "#fafafa",
+                      }}
+                    >
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            checked={!!watch("payment_marked_by_customer")}
+                            onChange={(e) => setValue("payment_marked_by_customer", e.target.checked)}
+                            color="success"
+                          />
+                        }
+                        label={
+                          <Typography variant="body2" sx={{ fontWeight: 700, color: "#18181b" }}>
+                            I have already made this payment (alert shop owner/manager to verify)
+                          </Typography>
+                        }
+                      />
+                      {watch("payment_marked_by_customer") ? (
+                        <Box sx={{ mt: 1.5, pl: 4 }}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="M-Pesa Confirmation Code / Reference (Optional)"
+                            placeholder="e.g. SHK4X9P2LM"
+                            {...register("customer_payment_reference")}
+                            helperText="We will alert the shop owner/manager right when you place your order so they can confirm and mark it as Paid."
+                            InputProps={{ sx: { borderRadius: "10px", backgroundColor: "#fff" } }}
+                          />
+                        </Box>
+                      ) : (
+                        <Typography variant="caption" sx={{ color: "text.secondary", display: "block", pl: 4 }}>
+                          You can pay now and check the box above, or place your order first and mark payment as made on the next screen.
+                        </Typography>
+                      )}
+                    </Paper>
+                  </Stack>
+                )}
+              </>
             )}
 
             <FormControlLabel
@@ -1404,10 +1769,10 @@ const AuthenticatedCheckout = () => {
               <Button 
                 variant="contained" 
                 size="large"
-                disabled={isStepLoading}
+                disabled={isStepLoading || companyDataLoading}
                 startIcon={isStepLoading ? <CircularProgress size={18} color="inherit" /> : null}
                 onClick={async () => {
-                  if (watch("payment_method") === "mpesa") {
+                  if (hasMpesaStkCredentials && watch("payment_method") === "mpesa") {
                     const phone = watch("phoneNumber");
                     if (!phone || phone.replace(/\D/g, '').length < 7) {
                       setError("phoneNumber", { type: "manual", message: "Phone number is required for M-Pesa STK push" });
@@ -1505,8 +1870,8 @@ const AuthenticatedCheckout = () => {
                   </Typography>
                   <Stack direction="row" alignItems="center" spacing={1}>
                     <CheckCircleIcon color="success" sx={{ fontSize: "1.15rem" }} />
-                    <Typography variant="body1" sx={{ fontWeight: 700, textTransform: "capitalize" }}>
-                      {watch("payment_method")}
+                    <Typography variant="body1" sx={{ fontWeight: 700 }}>
+                      {getPaymentMethodDisplayLabel(watch("payment_method"))}
                     </Typography>
                   </Stack>
                 </Box>
@@ -1517,12 +1882,58 @@ const AuthenticatedCheckout = () => {
               <Typography>Loading shop parameters...</Typography>
             ) : companyData ? (
               <Box>
-                {watch("payment_method") === "mpesa" && (
+                {hasMpesaStkCredentials && watch("payment_method") === "mpesa" && (
                   <Paper sx={{ p: 2.5, borderRadius: "12px", borderLeft: "4px solid #4caf50", backgroundColor: "#f8fdf8" }}>
                     <Typography variant="body2" sx={{ fontWeight: 700, color: "#2e7d32" }}>
                       M-Pesa payment STK push will be sent automatically to {watch("phoneNumber")} once you click below.
                     </Typography>
                   </Paper>
+                )}
+
+                {selectedPaymentOption?.isManual && selectedPaymentOption.manualOption && (
+                  <Stack spacing={2}>
+                    <ManualPaymentDetailsCard
+                      option={selectedPaymentOption.manualOption}
+                      amount={totalAmount}
+                      shopName={companyData?.name || shopname}
+                    />
+                    <Paper
+                      variant="outlined"
+                      sx={{
+                        p: 2,
+                        borderRadius: "14px",
+                        borderColor: watch("payment_marked_by_customer") ? "#10b981" : "rgba(0,0,0,0.1)",
+                        backgroundColor: watch("payment_marked_by_customer") ? "rgba(16,185,129,0.05)" : "#fafafa",
+                      }}
+                    >
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            checked={!!watch("payment_marked_by_customer")}
+                            onChange={(e) => setValue("payment_marked_by_customer", e.target.checked)}
+                            color="success"
+                          />
+                        }
+                        label={
+                          <Typography variant="body2" sx={{ fontWeight: 700, color: "#18181b" }}>
+                            I have made the payment — alert the shop owner/manager to check &amp; confirm
+                          </Typography>
+                        }
+                      />
+                      {watch("payment_marked_by_customer") && (
+                        <Box sx={{ mt: 1.5, pl: 4 }}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="M-Pesa Confirmation Code / Reference (Optional)"
+                            placeholder="e.g. SHK4X9P2LM"
+                            {...register("customer_payment_reference")}
+                            InputProps={{ sx: { borderRadius: "10px", backgroundColor: "#fff" } }}
+                          />
+                        </Box>
+                      )}
+                    </Paper>
+                  </Stack>
                 )}
               </Box>
             ) : (
@@ -1547,7 +1958,13 @@ const AuthenticatedCheckout = () => {
                   "&:hover": { backgroundColor: theme.palette.primary.dark },
                 }}
               >
-                {(isLoading || isProcessingMpesa) ? <CircularProgress size={24} color="inherit" /> : "Place Order & Pay"}
+                {(isLoading || isProcessingMpesa)
+                  ? <CircularProgress size={24} color="inherit" />
+                  : (hasMpesaStkCredentials && watch("payment_method") === "mpesa")
+                  ? "Place Order & Pay"
+                  : watch("payment_marked_by_customer")
+                  ? "Place Order & Notify Shop"
+                  : "Place Order"}
               </Button>
             </Box>
           </Stack>
@@ -1688,6 +2105,8 @@ const guestCheckoutSchema = z.object({
   payment_method: z.string().min(2, "Payment method is required"),
   pinnedLocation: z.string().optional(),
   send_email_updates: z.boolean().optional(),
+  payment_marked_by_customer: z.boolean().optional(),
+  customer_payment_reference: z.string().optional(),
 }).superRefine((data, ctx) => {
   if (data.fulfillmentType === "delivery") {
     if (!data.address || typeof data.address !== "string" || data.address.trim().length < 3) {
@@ -1785,8 +2204,31 @@ const GuestCheckout = () => {
       delivery_location: null,
       pickup_location: null,
       send_email_updates: false,
+      payment_marked_by_customer: false,
+      customer_payment_reference: "",
     },
   });
+
+  const hasMpesaStkCredentials = Boolean(companyData?.has_mpesa_credentials);
+  const availablePaymentOptions = useMemo(
+    () => buildShopPaymentOptions(companyData),
+    [companyData]
+  );
+
+  const currentPaymentMethod = watch("payment_method");
+
+  useEffect(() => {
+    if (!companyData || availablePaymentOptions.length === 0) return;
+    const isCurrentValid = availablePaymentOptions.some((opt) => opt.value === currentPaymentMethod);
+    if (!isCurrentValid) {
+      setValue("payment_method", availablePaymentOptions[0].value);
+    }
+  }, [companyData, availablePaymentOptions, currentPaymentMethod, setValue]);
+
+  const selectedPaymentOption = useMemo(
+    () => availablePaymentOptions.find((opt) => opt.value === currentPaymentMethod) || availablePaymentOptions[0],
+    [availablePaymentOptions, currentPaymentMethod]
+  );
 
   const { data: mpesaOrderDetails, refetch: refetchMpesaOrder } = useGetOrderByIdQuery(
     { order_id: mpesaOrderId!, token: "" },
@@ -1934,6 +2376,10 @@ const GuestCheckout = () => {
       setLastSubmittedFormData(enrichedFormData);
       setLastCartData(cart_data);
 
+      const isManualSelected = isManualPaymentMethod(formData.payment_method);
+      const markedPaid = isManualSelected ? Boolean(formData.payment_marked_by_customer) : false;
+      const customerRef = isManualSelected ? (formData.customer_payment_reference || "").trim() || undefined : undefined;
+
       const response = await placeOrderGuest({
         email: formData.email,
         firstName: formData.firstName,
@@ -1948,6 +2394,8 @@ const GuestCheckout = () => {
         pickup_location: formData.fulfillmentType === "pickup" ? (formData.pickup_location || null) : null,
         delivery_location: formData.fulfillmentType === "delivery" ? (formData.delivery_location || null) : null,
         send_email_updates: !!formData.send_email_updates,
+        payment_marked_by_customer: markedPaid,
+        customer_payment_reference: customerRef,
         sessionId,
         company_name: shopname,
       }).unwrap();
@@ -1962,11 +2410,15 @@ const GuestCheckout = () => {
         discountLabel:
           (response as any)?.discount_label || returnDiscount?.label || "Return Client Discount",
       }));
-      toast.success("Guest order placed successfully!");
+      toast.success(
+        markedPaid
+          ? "Guest order placed! Shop owner/manager has been alerted to verify your payment."
+          : "Guest order placed successfully!"
+      );
       localStorage.removeItem("session_id");
       refetch();
 
-      if (formData.payment_method === "mpesa") {
+      if (formData.payment_method === "mpesa" && hasMpesaStkCredentials) {
         setIsProcessingMpesa(true);
         setMpesaOrderId(response.order_id);
         await lipaNaMpesaFx({ order_id: response.order_id, token: "", session_id: sessionId }).unwrap();
@@ -1991,12 +2443,14 @@ const GuestCheckout = () => {
     return (
       <OrderSuccessScreen 
         orderId={orderResponse.order_id}
-        guestEmail={orderResponse.user_email || lastSubmittedFormData?.email}
-        guestPassword={orderResponse.generated_password}
+        guestEmail={orderResponse.user_email || orderResponse.email || lastSubmittedFormData?.email}
+        guestPassword={orderResponse.generated_password || orderResponse.password}
+        receiptToken={orderResponse.receipt_token}
         cartData={lastCartData}
         formData={lastSubmittedFormData}
         shopname={shopname}
-        paymentStatus={mpesaOrderDetails?.payment_status}
+        paymentStatus={mpesaOrderDetails?.payment_status || orderResponse.payment_status}
+        companyData={companyData}
       />
     );
   }
@@ -2423,53 +2877,66 @@ const GuestCheckout = () => {
             </Box>
 
             <FormControl component="fieldset" fullWidth>
-              <RadioGroup
-                row
-                name="guest_payment_method"
-                value={watch("payment_method")}
-                onChange={(e) => setValue("payment_method", e.target.value)}
-              >
-                <Box sx={{ display: "grid", gridTemplateColumns: "1fr", gap: 2, width: "100%" }}>
-                  {[
-                    { value: "mpesa", label: "M-Pesa STK Push", desc: "Pay instantly via your Safaricom SIM card push notifications", icon: PhoneIphoneIcon },
-                    { value: "card", label: "Debit or Credit Card", desc: "Visa, Mastercard, or American Express cards", icon: CreditCardIcon },
-                    { value: "paypal", label: "PayPal Express", desc: "Pay with your secure PayPal wallet balance or bank link", icon: AccountBalanceWalletIcon },
-                  ].map((pm) => {
-                    const isSelected = watch("payment_method") === pm.value;
-                    return (
-                      <Box
-                        key={pm.value}
-                        onClick={() => setValue("payment_method", pm.value)}
-                        sx={{
-                          border: "2px solid",
-                          borderColor: isSelected ? theme.palette.primary.main : "rgba(0,0,0,0.08)",
-                          borderRadius: "16px",
-                          p: 2.5,
-                          display: "flex",
-                          alignItems: "flex-start",
-                          gap: 2,
-                          backgroundColor: isSelected ? alpha(theme.palette.primary.main, 0.03) : "#ffffff",
-                          cursor: "pointer",
-                          transition: "all 0.2s",
-                          "&:hover": { borderColor: theme.palette.primary.main },
-                        }}
-                      >
-                        <Radio checked={isSelected} sx={{ p: 0.5 }} />
-                        <Box sx={{ flexGrow: 1 }}>
-                          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                            <pm.icon sx={{ fontSize: "1.3rem", color: isSelected ? theme.palette.primary.main : "text.secondary" }} />
-                            <Typography variant="body1" sx={{ fontWeight: 800, color: "#18181b" }}>{pm.label}</Typography>
-                          </Box>
-                          <Typography variant="caption" sx={{ color: "text.secondary", mt: 0.5, display: "block" }}>{pm.desc}</Typography>
-                        </Box>
-                      </Box>
-                    );
-                  })}
+              {companyDataLoading ? (
+                <Box sx={{ display: "flex", alignItems: "center", gap: 2, py: 3 }}>
+                  <CircularProgress size={24} />
+                  <Typography variant="body2" color="text.secondary">
+                    Loading shop payment options...
+                  </Typography>
                 </Box>
-              </RadioGroup>
+              ) : (
+                <RadioGroup
+                  row
+                  name="guest_payment_method"
+                  value={watch("payment_method")}
+                  onChange={(e) => setValue("payment_method", e.target.value)}
+                >
+                  <Box sx={{ display: "grid", gridTemplateColumns: "1fr", gap: 2, width: "100%" }}>
+                    {availablePaymentOptions.map((pm) => {
+                      const isSelected = watch("payment_method") === pm.value;
+                      const IconComponent = pm.icon;
+                      return (
+                        <Box
+                          key={pm.value}
+                          onClick={() => setValue("payment_method", pm.value)}
+                          sx={{
+                            border: "2px solid",
+                            borderColor: isSelected ? theme.palette.primary.main : "rgba(0,0,0,0.08)",
+                            borderRadius: "16px",
+                            p: 2.5,
+                            display: "flex",
+                            alignItems: "flex-start",
+                            gap: 2,
+                            backgroundColor: isSelected ? alpha(theme.palette.primary.main, 0.03) : "#ffffff",
+                            cursor: "pointer",
+                            transition: "all 0.2s",
+                            "&:hover": { borderColor: theme.palette.primary.main },
+                          }}
+                        >
+                          <Radio checked={isSelected} sx={{ p: 0.5 }} />
+                          <Box sx={{ flexGrow: 1 }}>
+                            <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                              <IconComponent sx={{ fontSize: "1.3rem", color: isSelected ? theme.palette.primary.main : "text.secondary" }} />
+                              <Typography variant="body1" sx={{ fontWeight: 800, color: "#18181b" }}>{pm.label}</Typography>
+                              {pm.isManual && (
+                                <Chip
+                                  label="Direct to Shop"
+                                  size="small"
+                                  sx={{ fontWeight: 700, height: 22, fontSize: "0.7rem" }}
+                                />
+                              )}
+                            </Box>
+                            <Typography variant="caption" sx={{ color: "text.secondary", mt: 0.5, display: "block" }}>{pm.desc}</Typography>
+                          </Box>
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                </RadioGroup>
+              )}
             </FormControl>
 
-            {watch("payment_method") === "mpesa" && (
+            {hasMpesaStkCredentials && watch("payment_method") === "mpesa" && (
               <Box sx={{ mt: 1 }}>
                 <Typography variant="body2" sx={{ fontWeight: 600, color: "text.secondary", mb: 0.5 }}>
                   M-Pesa Phone Number (for STK Push prompt)
@@ -2484,6 +2951,57 @@ const GuestCheckout = () => {
                   InputProps={{ sx: { borderRadius: "12px" } }}
                 />
               </Box>
+            )}
+
+            {!companyDataLoading && selectedPaymentOption?.isManual && selectedPaymentOption.manualOption && (
+              <Stack spacing={2}>
+                <ManualPaymentDetailsCard
+                  option={selectedPaymentOption.manualOption}
+                  amount={totalAmount}
+                  shopName={companyData?.name || shopname}
+                />
+                <Paper
+                  variant="outlined"
+                  sx={{
+                    p: 2,
+                    borderRadius: "14px",
+                    borderColor: watch("payment_marked_by_customer") ? "#10b981" : "rgba(0,0,0,0.1)",
+                    backgroundColor: watch("payment_marked_by_customer") ? "rgba(16,185,129,0.05)" : "#fafafa",
+                  }}
+                >
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={!!watch("payment_marked_by_customer")}
+                        onChange={(e) => setValue("payment_marked_by_customer", e.target.checked)}
+                        color="success"
+                      />
+                    }
+                    label={
+                      <Typography variant="body2" sx={{ fontWeight: 700, color: "#18181b" }}>
+                        I have already made this payment (alert shop owner/manager to verify)
+                      </Typography>
+                    }
+                  />
+                  {watch("payment_marked_by_customer") ? (
+                    <Box sx={{ mt: 1.5, pl: 4 }}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        label="M-Pesa Confirmation Code / Reference (Optional)"
+                        placeholder="e.g. SHK4X9P2LM"
+                        {...register("customer_payment_reference")}
+                        helperText="We will alert the shop owner/manager right when you place your order so they can confirm and mark it as Paid."
+                        InputProps={{ sx: { borderRadius: "10px", backgroundColor: "#fff" } }}
+                      />
+                    </Box>
+                  ) : (
+                    <Typography variant="caption" sx={{ color: "text.secondary", display: "block", pl: 4 }}>
+                      You can pay now and check the box above, or place your order first and mark payment as made on the next screen.
+                    </Typography>
+                  )}
+                </Paper>
+              </Stack>
             )}
 
             <FormControlLabel
@@ -2504,10 +3022,10 @@ const GuestCheckout = () => {
               <Button 
                 variant="contained" 
                 size="large"
-                disabled={isStepLoading}
+                disabled={isStepLoading || companyDataLoading}
                 startIcon={isStepLoading ? <CircularProgress size={18} color="inherit" /> : null}
                 onClick={async () => {
-                  if (watch("payment_method") === "mpesa") {
+                  if (hasMpesaStkCredentials && watch("payment_method") === "mpesa") {
                     const phone = watch("phoneNumber");
                     if (!phone || phone.replace(/\D/g, '').length < 7) {
                       setError("phoneNumber", { type: "manual", message: "Phone number is required for M-Pesa STK push" });
@@ -2608,8 +3126,8 @@ const GuestCheckout = () => {
                   </Typography>
                   <Stack direction="row" alignItems="center" spacing={1}>
                     <CheckCircleIcon color="success" sx={{ fontSize: "1.15rem" }} />
-                    <Typography variant="body1" sx={{ fontWeight: 700, textTransform: "capitalize" }}>
-                      {watch("payment_method")}
+                    <Typography variant="body1" sx={{ fontWeight: 700 }}>
+                      {getPaymentMethodDisplayLabel(watch("payment_method"))}
                     </Typography>
                   </Stack>
                 </Box>
@@ -2620,12 +3138,58 @@ const GuestCheckout = () => {
               <Typography>Loading shop parameters...</Typography>
             ) : companyData ? (
               <Box>
-                {watch("payment_method") === "mpesa" && (
+                {hasMpesaStkCredentials && watch("payment_method") === "mpesa" && (
                   <Paper sx={{ p: 2.5, borderRadius: "12px", borderLeft: "4px solid #4caf50", backgroundColor: "#f8fdf8" }}>
                     <Typography variant="body2" sx={{ fontWeight: 700, color: "#2e7d32" }}>
                       M-Pesa payment STK push will be sent automatically to {watch("phoneNumber")} once you click below.
                     </Typography>
                   </Paper>
+                )}
+
+                {selectedPaymentOption?.isManual && selectedPaymentOption.manualOption && (
+                  <Stack spacing={2}>
+                    <ManualPaymentDetailsCard
+                      option={selectedPaymentOption.manualOption}
+                      amount={totalAmount}
+                      shopName={companyData?.name || shopname}
+                    />
+                    <Paper
+                      variant="outlined"
+                      sx={{
+                        p: 2,
+                        borderRadius: "14px",
+                        borderColor: watch("payment_marked_by_customer") ? "#10b981" : "rgba(0,0,0,0.1)",
+                        backgroundColor: watch("payment_marked_by_customer") ? "rgba(16,185,129,0.05)" : "#fafafa",
+                      }}
+                    >
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            checked={!!watch("payment_marked_by_customer")}
+                            onChange={(e) => setValue("payment_marked_by_customer", e.target.checked)}
+                            color="success"
+                          />
+                        }
+                        label={
+                          <Typography variant="body2" sx={{ fontWeight: 700, color: "#18181b" }}>
+                            I have made the payment — alert the shop owner/manager to check &amp; confirm
+                          </Typography>
+                        }
+                      />
+                      {watch("payment_marked_by_customer") && (
+                        <Box sx={{ mt: 1.5, pl: 4 }}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="M-Pesa Confirmation Code / Reference (Optional)"
+                            placeholder="e.g. SHK4X9P2LM"
+                            {...register("customer_payment_reference")}
+                            InputProps={{ sx: { borderRadius: "10px", backgroundColor: "#fff" } }}
+                          />
+                        </Box>
+                      )}
+                    </Paper>
+                  </Stack>
                 )}
               </Box>
             ) : (
@@ -2650,7 +3214,13 @@ const GuestCheckout = () => {
                   "&:hover": { backgroundColor: theme.palette.primary.dark },
                 }}
               >
-                {(isLoading || isProcessingMpesa) ? <CircularProgress size={24} color="inherit" /> : "Place Order & Pay"}
+                {(isLoading || isProcessingMpesa)
+                  ? <CircularProgress size={24} color="inherit" />
+                  : (hasMpesaStkCredentials && watch("payment_method") === "mpesa")
+                  ? "Place Order & Pay"
+                  : watch("payment_marked_by_customer")
+                  ? "Place Order & Notify Shop"
+                  : "Place Order"}
               </Button>
             </Box>
           </Stack>
