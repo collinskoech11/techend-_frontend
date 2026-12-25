@@ -19,6 +19,7 @@ import {
 } from "@mui/material";
 import CloseIcon from '@mui/icons-material/Close';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import {
   useGetCheckoutHistoryQuery,
   useMarkOrderPaymentMadeMutation,
@@ -29,6 +30,7 @@ import {
 import { CheckoutResponse, PickupLocation } from "@/Types";
 import toast from "react-hot-toast";
 import OrderDetailsCard from "@/Components/OrderDetailsCard";
+import { downloadOrderReceiptPdf } from "@/utils/receiptPdf";
 import {
   ManualPaymentDetailsCard,
   getCompanyManualPaymentOptions,
@@ -55,6 +57,7 @@ function OrderDetailsPage() {
   const [mapOpen, setMapOpen] = useState(false);
   const [selectedLocationForMap, setSelectedLocationForMap] = useState<PickupLocation | null>(null);
   const [paymentReference, setPaymentReference] = useState("");
+  const [isDownloadingReceipt, setIsDownloadingReceipt] = useState(false);
 
   const [markOrderPaymentMade, { isLoading: isMarkingPaid }] = useMarkOrderPaymentMadeMutation();
   const effectiveShopSlug = (order as any)?.company_slug || shopname;
@@ -169,6 +172,58 @@ function OrderDetailsPage() {
     }
   };
 
+  const handleDownloadReceipt = async () => {
+    if (!order || isDownloadingReceipt) return;
+    setIsDownloadingReceipt(true);
+    try {
+      const items = (order.cart?.items || []).map((ci: any) => {
+        const unitPrice = Number(ci.unit_price ?? (ci.product?.on_sale ? ci.product?.discounted_price : ci.product?.price) ?? 0);
+        const qty = Number(ci.quantity || 1);
+        return {
+          title: ci.product?.title || "Item",
+          quantity: qty,
+          unitPrice,
+          lineTotal: Number(ci.line_total ?? unitPrice * qty),
+        };
+      });
+      const itemsSubtotal = items.reduce((sum: number, i: any) => sum + i.lineTotal, 0);
+      const totalAmount = Number(order.total_amount || itemsSubtotal);
+      const isPaid = String(order.payment_status || "").toLowerCase() === "paid";
+      await downloadOrderReceiptPdf({
+        orderId: order.id,
+        authToken: Cookies.get("access") || null,
+        guestEmail: (order as any).email || null,
+        fallbackData: {
+          orderId: order.id,
+          shopName: companyData?.name || (order as any).company_name || shopname,
+          customerName: `${(order as any).firstName || ""} ${(order as any).lastName || ""}`.trim() || "Valued Customer",
+          customerPhone: (order as any).phoneNumber || "",
+          customerEmail: (order as any).email || "",
+          paymentMethod: order.payment_method || "",
+          paymentStatus: order.payment_status || "Pending",
+          fulfillmentType: (order as any).pickup_location && !(order as any).delivery_location ? "pickup" : "delivery",
+          fulfillmentDetail: (order as any).pickup_location?.name
+            ? `Pickup Store: ${(order as any).pickup_location.name}`
+            : "Standard Fulfillment",
+          address: [(order as any).address, (order as any).city].filter(Boolean).join(", "),
+          items,
+          itemsSubtotal,
+          discountAmount: Number((order as any).discount_amount || 0),
+          discountLabel: (order as any).discount_label || undefined,
+          deliveryFee: Number((order as any).delivery_fee || 0),
+          orderTotal: totalAmount,
+          amountPaid: isPaid ? totalAmount : 0,
+          balance: isPaid ? 0 : totalAmount,
+        },
+      });
+      toast.success("Receipt PDF downloaded!");
+    } catch {
+      toast.error("Could not download receipt PDF.");
+    } finally {
+      setIsDownloadingReceipt(false);
+    }
+  };
+
   if (historyLoading) {
     return <Typography>Loading order details...</Typography>;
   }
@@ -255,6 +310,16 @@ function OrderDetailsPage() {
               )}
 
               <Box sx={{ mt: 3 }}>
+                <Button
+                  variant="outlined"
+                  fullWidth
+                  disabled={isDownloadingReceipt}
+                  startIcon={isDownloadingReceipt ? <CircularProgress size={16} /> : <ReceiptLongIcon />}
+                  onClick={handleDownloadReceipt}
+                  sx={{ mb: 2, borderRadius: "10px", textTransform: "none", fontWeight: 700 }}
+                >
+                  {isDownloadingReceipt ? "Preparing PDF..." : "Download Receipt"}
+                </Button>
                 {order.payment_status === "Paid" ? (
                   <Button
                     variant="contained"

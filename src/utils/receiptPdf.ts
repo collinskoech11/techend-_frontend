@@ -102,59 +102,109 @@ export const buildFallbackReceiptPdfBlob = (data: FallbackReceiptData): Blob => 
     ops.push(`q ${rgb[0]} ${rgb[1]} ${rgb[2]} rg ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f Q`);
   };
 
-  // Top dark header banner
-  drawRect(0, pageHeight - 96, pageWidth, 96, [0.11, 0.15, 0.35]);
-  drawText(data.shopName.toUpperCase(), marginX, pageHeight - 44, 18, true, [1, 1, 1]);
-  drawText("PURCHASE RECEIPT", marginX, pageHeight - 66, 11, false, [0.82, 0.86, 0.96]);
-  drawRightText(`Order #${data.orderId}`, pageWidth - marginX, pageHeight - 44, 14, true, [1, 1, 1]);
+  const drawBorderedRect = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fillRgb: [number, number, number],
+    strokeRgb: [number, number, number]
+  ) => {
+    ops.push(
+      `q ${fillRgb[0]} ${fillRgb[1]} ${fillRgb[2]} rg ${strokeRgb[0]} ${strokeRgb[1]} ${strokeRgb[2]} RG 0.7 w ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re B Q`
+    );
+  };
+
+  const statusLower = (data.paymentStatus || "").toLowerCase();
+  const isPaid = statusLower === "paid" || data.balance <= 0;
+  const isPartial = !isPaid && data.amountPaid > 0;
+  const isAwaiting = !isPaid && !isPartial && statusLower === "awaiting confirmation";
+
+  const docTitle = isPaid ? "RECEIPT" : isPartial ? "PARTIAL RECEIPT & INVOICE" : "INVOICE";
+  const titleRgb: [number, number, number] = isPaid
+    ? [0.08, 0.5, 0.24]
+    : isPartial || isAwaiting
+    ? [0.71, 0.33, 0.04]
+    : [0.75, 0.12, 0.18];
+  const badgeLabel = isPaid
+    ? "PAID IN FULL"
+    : isPartial
+    ? "PARTIALLY PAID"
+    : isAwaiting
+    ? "AWAITING PAYMENT CONFIRMATION"
+    : "UNPAID / PENDING PAYMENT";
+  const badgeBg: [number, number, number] = isPaid
+    ? [0.86, 0.99, 0.91]
+    : isPartial || isAwaiting
+    ? [1.0, 0.95, 0.78]
+    : [1.0, 0.89, 0.89];
+  const badgeTextRgb: [number, number, number] = isPaid
+    ? [0.09, 0.4, 0.2]
+    : isPartial || isAwaiting
+    ? [0.57, 0.25, 0.05]
+    : [0.6, 0.11, 0.11];
+
+  // Clean white header with bold dark bottom border (matching ORDER_DOCUMENT_TEMPLATE email design)
+  drawText(data.shopName, marginX, pageHeight - 54, 19, true, [0.07, 0.09, 0.15]);
+  drawRightText(docTitle, pageWidth - marginX, pageHeight - 52, 16, true, titleRgb);
+  drawRightText(`Order #${data.orderId}`, pageWidth - marginX, pageHeight - 69, 11, true, [0.07, 0.09, 0.15]);
+  drawRule(pageHeight - 82, [0.07, 0.09, 0.15], 1.8);
+
+  // Two side-by-side rounded-style light cards (Billed To / Order Details)
+  const cardTop = pageHeight - 98;
+  const cardHeight = 104;
+  const cardGap = 14;
+  const cardW = (contentWidth - cardGap) / 2;
+  drawBorderedRect(marginX, cardTop - cardHeight, cardW, cardHeight, [0.98, 0.98, 0.98], [0.9, 0.91, 0.92]);
+  drawBorderedRect(marginX + cardW + cardGap, cardTop - cardHeight, cardW, cardHeight, [0.98, 0.98, 0.98], [0.9, 0.91, 0.92]);
+
+  const leftCardX = marginX + 12;
+  const rightCardX = marginX + cardW + cardGap + 12;
+  let y = cardTop - 18;
+
+  drawText("BILLED TO", leftCardX, y, 8.5, true, [0.61, 0.64, 0.69]);
+  drawText("ORDER DETAILS", rightCardX, y, 8.5, true, [0.61, 0.64, 0.69]);
+  y -= 15;
+
   const formattedDate = new Date().toLocaleDateString("en-KE", {
     year: "numeric",
     month: "long",
     day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
   });
-  drawRightText(formattedDate, pageWidth - marginX, pageHeight - 66, 9.5, false, [0.82, 0.86, 0.96]);
-
-  let y = pageHeight - 126;
-
-  // Order & Customer Info Section
-  drawText("CUSTOMER DETAILS", marginX, y, 9.5, true, [0.35, 0.4, 0.5]);
-  drawText("ORDER & PAYMENT", marginX + 275, y, 9.5, true, [0.35, 0.4, 0.5]);
-  y -= 16;
 
   const leftColLines = [
     data.customerName.trim() || "Valued Customer",
+    data.address ? data.address : "",
     data.customerPhone ? `Phone: ${data.customerPhone}` : "",
     data.customerEmail ? `Email: ${data.customerEmail}` : "",
-    data.address ? `Address: ${data.address}` : "",
-    data.pinnedLocation ? `GPS: ${data.pinnedLocation}` : "",
   ].filter(Boolean);
 
   const rightColLines = [
-    `Status: ${data.paymentStatus.toUpperCase()}`,
-    `Method: ${(data.paymentMethod || "N/A").toUpperCase()}`,
-    `Fulfillment: ${data.fulfillmentType === "pickup" ? "Store Pickup" : "Doorstep Delivery"}`,
-    data.fulfillmentDetail,
+    `Date: ${formattedDate}`,
+    `Method: ${data.paymentMethod || "N/A"}`,
+    data.fulfillmentDetail || (data.fulfillmentType === "pickup" ? "Store Pickup" : "Doorstep Delivery"),
   ].filter(Boolean);
 
   const maxInfoRows = Math.max(leftColLines.length, rightColLines.length);
-  for (let i = 0; i < maxInfoRows; i++) {
-    if (leftColLines[i]) drawText(leftColLines[i].slice(0, 44), marginX, y, 9.5, i === 0);
-    if (rightColLines[i]) drawText(rightColLines[i].slice(0, 44), marginX + 275, y, 9.5, i === 0);
-    y -= 14;
+  for (let i = 0; i < Math.min(maxInfoRows, 4); i++) {
+    if (leftColLines[i]) drawText(leftColLines[i].slice(0, 38), leftCardX, y, i === 0 ? 10.5 : 9, i === 0);
+    if (rightColLines[i]) drawText(rightColLines[i].slice(0, 38), rightCardX, y, 9, false);
+    y -= 13.5;
   }
 
-  y -= 10;
-  drawRule(y);
-  y -= 22;
+  // Status pill inside right card
+  const pillW = Math.min(cardW - 24, badgeLabel.length * 5.6 + 18);
+  drawRect(rightCardX, cardTop - cardHeight + 10, pillW, 16, badgeBg);
+  drawText(badgeLabel, rightCardX + 8, cardTop - cardHeight + 14.5, 8, true, badgeTextRgb);
 
-  // Table header bar
-  drawRect(marginX, y - 6, contentWidth, 22, [0.95, 0.96, 0.98]);
-  drawText("ITEM", marginX + 8, y + 1, 9, true, [0.25, 0.3, 0.4]);
-  drawRightText("QTY", marginX + 320, y + 1, 9, true, [0.25, 0.3, 0.4]);
-  drawRightText("UNIT PRICE", marginX + 410, y + 1, 9, true, [0.25, 0.3, 0.4]);
-  drawRightText("TOTAL", pageWidth - marginX - 8, y + 1, 9, true, [0.25, 0.3, 0.4]);
+  y = cardTop - cardHeight - 24;
+
+  // Table header bar (matching #111827 dark header in ORDER_DOCUMENT_TEMPLATE)
+  drawRect(marginX, y - 6, contentWidth, 22, [0.07, 0.09, 0.15]);
+  drawText("ITEM DESCRIPTION", marginX + 8, y + 1, 8.5, true, [1, 1, 1]);
+  drawRightText("QTY", marginX + 320, y + 1, 8.5, true, [1, 1, 1]);
+  drawRightText("UNIT PRICE", marginX + 410, y + 1, 8.5, true, [1, 1, 1]);
+  drawRightText("AMOUNT", pageWidth - marginX - 8, y + 1, 8.5, true, [1, 1, 1]);
   y -= 24;
 
   for (const item of data.items) {
@@ -296,16 +346,24 @@ export const downloadOrderReceiptPdf = async ({
     const endpoint = `${baseUrl}/cart/orders/${encodeURIComponent(String(orderId))}/receipt-pdf/${query}`;
 
     const headers: Record<string, string> = {
-      Accept: "application/pdf",
+      Accept: "application/pdf, */*",
     };
     if (authToken) {
       headers.Authorization = `Bearer ${authToken}`;
     }
 
-    const res = await fetch(endpoint, {
+    let res = await fetch(endpoint, {
       method: "GET",
       headers,
     });
+
+    // If a stale Bearer cookie caused 401 while we have a guest receiptToken or email, retry without Authorization
+    if (res.status === 401 && authToken && (receiptToken || guestEmail)) {
+      res = await fetch(endpoint, {
+        method: "GET",
+        headers: { Accept: "application/pdf, */*" },
+      });
+    }
 
     if (res.ok) {
       const contentType = res.headers.get("content-type") || "";

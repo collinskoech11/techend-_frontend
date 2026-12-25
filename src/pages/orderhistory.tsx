@@ -29,11 +29,13 @@ import HistoryToggleOffOutlinedIcon from "@mui/icons-material/HistoryToggleOffOu
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined";
 import CreditCardOutlinedIcon from "@mui/icons-material/CreditCardOutlined";
+import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import LocationOnIcon from '@mui/icons-material/LocationOn';
 import { ProductImage } from "@/StyledComponents/Products";
 import { PickupLocation } from "@/Types";
 import Link from "next/link";
 import toast from "react-hot-toast";
+import { downloadOrderReceiptPdf } from "@/utils/receiptPdf";
 import { getLocalOrders, LocalSavedOrder } from "@/utils/localOrders";
 import {
   OrderProgressDetails,
@@ -122,6 +124,61 @@ function OrderHistory() {
 
   const [mapOpen, setMapOpen] = useState(false);
   const [selectedLocationForMap, setSelectedLocationForMap] = useState<PickupLocation | null>(null);
+  const [downloadingOrderId, setDownloadingOrderId] = useState<number | null>(null);
+
+  const handleDownloadOrderReceipt = async (order: any) => {
+    if (!order || downloadingOrderId === order.id) return;
+    setDownloadingOrderId(order.id);
+    try {
+      const items = (order.cart?.items || []).map((ci: any) => {
+        const unitPrice = Number(ci.unit_price ?? (ci.product?.on_sale ? ci.product?.discounted_price : ci.product?.price) ?? 0);
+        const qty = Number(ci.quantity || 1);
+        return {
+          title: ci.product?.title || "Item",
+          quantity: qty,
+          unitPrice,
+          lineTotal: Number(ci.line_total ?? unitPrice * qty),
+        };
+      });
+      const itemsSubtotal = items.reduce((sum: number, i: any) => sum + i.lineTotal, 0);
+      const totalAmount = Number(order.total_amount || itemsSubtotal);
+      const isPaid = String(order.payment_status || "").toLowerCase() === "paid";
+      await downloadOrderReceiptPdf({
+        orderId: order.id,
+        authToken: token || null,
+        guestEmail: order.email || null,
+        fallbackData: {
+          orderId: order.id,
+          shopName: order.company_name || "SokoJunction",
+          customerName: `${order.firstName || ""} ${order.lastName || ""}`.trim() || "Valued Customer",
+          customerPhone: order.phoneNumber || "",
+          customerEmail: order.email || "",
+          paymentMethod: order.payment_method || "",
+          paymentStatus: order.payment_status || "Pending",
+          fulfillmentType: order.pickup_location && !order.delivery_location ? "pickup" : "delivery",
+          fulfillmentDetail: order.pickup_location?.name
+            ? `Pickup Store: ${order.pickup_location.name}`
+            : order.delivery_location?.location_name
+            ? `Delivery Area: ${order.delivery_location.location_name}`
+            : "Standard Fulfillment",
+          address: [order.address, order.city].filter(Boolean).join(", "),
+          items,
+          itemsSubtotal,
+          discountAmount: Number(order.discount_amount || 0),
+          discountLabel: order.discount_label || undefined,
+          deliveryFee: Number(order.delivery_fee || 0),
+          orderTotal: totalAmount,
+          amountPaid: isPaid ? totalAmount : 0,
+          balance: isPaid ? 0 : totalAmount,
+        },
+      });
+      toast.success("Receipt PDF downloaded!");
+    } catch {
+      toast.error("Could not download receipt PDF.");
+    } finally {
+      setDownloadingOrderId(null);
+    }
+  };
 
   const handleViewMap = (location: PickupLocation) => {
     setSelectedLocationForMap(location);
@@ -682,22 +739,43 @@ function OrderHistory() {
                           Total: Kes {Number(selectedOrder.total_amount).toLocaleString()}
                         </Typography>
 
-                        {selectedOrder.payment_status.toLowerCase() !== "paid" && (
-                          <Link href={`/orderhistory/${selectedOrder.id}`} passHref>
-                            <Button
-                              variant="contained"
-                              size="small"
-                              sx={{
-                                mt: 2,
-                                borderRadius: "8px",
-                                textTransform: "none",
-                                fontWeight: 700,
-                              }}
-                            >
-                              Complete Payment
-                            </Button>
-                          </Link>
-                        )}
+                        <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 2 }}>
+                          <Button
+                            variant="outlined"
+                            size="small"
+                            disabled={downloadingOrderId === selectedOrder.id}
+                            startIcon={
+                              downloadingOrderId === selectedOrder.id ? (
+                                <CircularProgress size={14} />
+                              ) : (
+                                <ReceiptLongIcon />
+                              )
+                            }
+                            onClick={() => handleDownloadOrderReceipt(selectedOrder)}
+                            sx={{
+                              borderRadius: "8px",
+                              textTransform: "none",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {downloadingOrderId === selectedOrder.id ? "Downloading..." : "Download Receipt"}
+                          </Button>
+                          {selectedOrder.payment_status.toLowerCase() !== "paid" && (
+                            <Link href={`/orderhistory/${selectedOrder.id}`} passHref>
+                              <Button
+                                variant="contained"
+                                size="small"
+                                sx={{
+                                  borderRadius: "8px",
+                                  textTransform: "none",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                Complete Payment
+                              </Button>
+                            </Link>
+                          )}
+                        </Stack>
                       </Box>
                     </Box>
                   </Grid>
