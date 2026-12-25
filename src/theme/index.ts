@@ -131,6 +131,40 @@ export const createAppTheme = (primaryColor: string, secondaryColor: string = "#
           },
         },
       },
+      MuiAutocomplete: {
+        styleOverrides: {
+          paper: {
+            backgroundColor: '#ffffff',
+            boxShadow: '0 14px 36px rgba(15, 23, 42, 0.16)',
+            border: '1px solid #e4e4e7',
+            borderRadius: '14px',
+          },
+          listbox: {
+            backgroundColor: '#ffffff',
+          },
+        },
+      },
+      MuiMenu: {
+        styleOverrides: {
+          paper: {
+            backgroundColor: '#ffffff',
+          },
+        },
+      },
+      MuiPopover: {
+        styleOverrides: {
+          paper: {
+            backgroundColor: '#ffffff',
+          },
+        },
+      },
+      MuiDialog: {
+        styleOverrides: {
+          paper: {
+            backgroundColor: '#ffffff',
+          },
+        },
+      },
     },
   });
 };

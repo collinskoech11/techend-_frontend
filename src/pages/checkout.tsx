@@ -1612,13 +1612,100 @@ const AuthenticatedCheckout = () => {
                     </Typography>
                     <Autocomplete
                       options={deliveryLocations}
-                      getOptionLabel={(option) => `${option.location_name}${option.route ? ` (${option.route})` : ''} — Kes ${parseFloat(option.delivery_fee?.toString() || '0').toLocaleString()}`}
+                      isOptionEqualToValue={(option, value) => option.id === value.id}
+                      getOptionLabel={(option) =>
+                        `${option.location_name} — Kes ${parseFloat(option.delivery_fee?.toString() || '0').toLocaleString()}`
+                      }
+                      filterOptions={(options, state) => {
+                        const q = state.inputValue.trim().toLowerCase();
+                        if (!q) return options;
+                        return options.filter(
+                          (o) =>
+                            (o.location_name || "").toLowerCase().includes(q) ||
+                            (o.route || "").toLowerCase().includes(q)
+                        );
+                      }}
                       value={deliveryLocations.find((d) => d.id === watch("delivery_location")) || null}
                       onChange={(_, newValue) => {
                         setValue("delivery_location", newValue ? newValue.id : null);
                         if (newValue && !watch("city")) {
                           setValue("city", newValue.location_name);
                         }
+                      }}
+                      slotProps={{
+                        paper: {
+                          elevation: 8,
+                          sx: {
+                            backgroundColor: "#ffffff !important",
+                            borderRadius: "14px",
+                            border: "1px solid #e4e4e7",
+                            mt: 0.75,
+                            boxShadow: "0 14px 36px rgba(15, 23, 42, 0.16)",
+                          },
+                        },
+                        popper: {
+                          sx: { zIndex: 1500 },
+                        },
+                      }}
+                      ListboxProps={{
+                        sx: {
+                          backgroundColor: "#ffffff",
+                          maxHeight: 280,
+                          py: 0.5,
+                        },
+                      }}
+                      renderOption={(props, option) => {
+                        const { key, ...optionProps } = props as any;
+                        const fee = parseFloat(option.delivery_fee?.toString() || "0");
+                        return (
+                          <Box
+                            component="li"
+                            key={option.id ?? key}
+                            {...optionProps}
+                            sx={{
+                              display: "flex !important",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 1.5,
+                              py: "10px !important",
+                              px: "14px !important",
+                              borderBottom: "1px solid #f4f4f5",
+                              backgroundColor: "#ffffff",
+                              "&:last-of-type": { borderBottom: "none" },
+                              "&:hover": { backgroundColor: "#f8fafc !important" },
+                            }}
+                          >
+                            <Box sx={{ minWidth: 0, flex: 1 }}>
+                              <Typography
+                                variant="body2"
+                                sx={{ fontWeight: 700, color: "#18181b", textTransform: "capitalize" }}
+                                noWrap
+                              >
+                                {option.location_name}
+                              </Typography>
+                              {option.route && (
+                                <Typography
+                                  variant="caption"
+                                  sx={{ color: "#71717a", display: "block" }}
+                                  noWrap
+                                >
+                                  {option.route}
+                                </Typography>
+                              )}
+                            </Box>
+                            <Chip
+                              label={fee > 0 ? `Kes ${fee.toLocaleString()}` : "FREE"}
+                              size="small"
+                              sx={{
+                                flexShrink: 0,
+                                fontWeight: 700,
+                                fontSize: "0.75rem",
+                                backgroundColor: alpha(theme.palette.primary.main, 0.1),
+                                color: theme.palette.primary.main,
+                              }}
+                            />
+                          </Box>
+                        );
                       }}
                       renderInput={(params) => (
                         <TextField
@@ -1627,7 +1714,7 @@ const AuthenticatedCheckout = () => {
                           variant="outlined"
                           InputProps={{
                             ...params.InputProps,
-                            sx: { borderRadius: "12px" },
+                            sx: { borderRadius: "12px", backgroundColor: "#ffffff" },
                           }}
                           helperText={
                             selectedDeliveryLocation
@@ -2971,13 +3058,100 @@ const GuestCheckout = () => {
                     </Typography>
                     <Autocomplete
                       options={deliveryLocations}
-                      getOptionLabel={(option) => `${option.location_name}${option.route ? ` (${option.route})` : ''} — Kes ${parseFloat(option.delivery_fee?.toString() || '0').toLocaleString()}`}
+                      isOptionEqualToValue={(option, value) => option.id === value.id}
+                      getOptionLabel={(option) =>
+                        `${option.location_name} — Kes ${parseFloat(option.delivery_fee?.toString() || '0').toLocaleString()}`
+                      }
+                      filterOptions={(options, state) => {
+                        const q = state.inputValue.trim().toLowerCase();
+                        if (!q) return options;
+                        return options.filter(
+                          (o) =>
+                            (o.location_name || "").toLowerCase().includes(q) ||
+                            (o.route || "").toLowerCase().includes(q)
+                        );
+                      }}
                       value={deliveryLocations.find((d) => d.id === watch("delivery_location")) || null}
                       onChange={(_, newValue) => {
                         setValue("delivery_location", newValue ? newValue.id : null);
                         if (newValue && !watch("city")) {
                           setValue("city", newValue.location_name);
                         }
+                      }}
+                      slotProps={{
+                        paper: {
+                          elevation: 8,
+                          sx: {
+                            backgroundColor: "#ffffff !important",
+                            borderRadius: "14px",
+                            border: "1px solid #e4e4e7",
+                            mt: 0.75,
+                            boxShadow: "0 14px 36px rgba(15, 23, 42, 0.16)",
+                          },
+                        },
+                        popper: {
+                          sx: { zIndex: 1500 },
+                        },
+                      }}
+                      ListboxProps={{
+                        sx: {
+                          backgroundColor: "#ffffff",
+                          maxHeight: 280,
+                          py: 0.5,
+                        },
+                      }}
+                      renderOption={(props, option) => {
+                        const { key, ...optionProps } = props as any;
+                        const fee = parseFloat(option.delivery_fee?.toString() || "0");
+                        return (
+                          <Box
+                            component="li"
+                            key={option.id ?? key}
+                            {...optionProps}
+                            sx={{
+                              display: "flex !important",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 1.5,
+                              py: "10px !important",
+                              px: "14px !important",
+                              borderBottom: "1px solid #f4f4f5",
+                              backgroundColor: "#ffffff",
+                              "&:last-of-type": { borderBottom: "none" },
+                              "&:hover": { backgroundColor: "#f8fafc !important" },
+                            }}
+                          >
+                            <Box sx={{ minWidth: 0, flex: 1 }}>
+                              <Typography
+                                variant="body2"
+                                sx={{ fontWeight: 700, color: "#18181b", textTransform: "capitalize" }}
+                                noWrap
+                              >
+                                {option.location_name}
+                              </Typography>
+                              {option.route && (
+                                <Typography
+                                  variant="caption"
+                                  sx={{ color: "#71717a", display: "block" }}
+                                  noWrap
+                                >
+                                  {option.route}
+                                </Typography>
+                              )}
+                            </Box>
+                            <Chip
+                              label={fee > 0 ? `Kes ${fee.toLocaleString()}` : "FREE"}
+                              size="small"
+                              sx={{
+                                flexShrink: 0,
+                                fontWeight: 700,
+                                fontSize: "0.75rem",
+                                backgroundColor: alpha(theme.palette.primary.main, 0.1),
+                                color: theme.palette.primary.main,
+                              }}
+                            />
+                          </Box>
+                        );
                       }}
                       renderInput={(params) => (
                         <TextField
@@ -2986,7 +3160,7 @@ const GuestCheckout = () => {
                           variant="outlined"
                           InputProps={{
                             ...params.InputProps,
-                            sx: { borderRadius: "12px" },
+                            sx: { borderRadius: "12px", backgroundColor: "#ffffff" },
                           }}
                           helperText={
                             selectedDeliveryLocation
