@@ -105,6 +105,15 @@ export interface Cart {
   items: CartItem[];
 }
 
+export interface ManualPaymentOption {
+  type: "mpesa_till" | "mpesa_paybill" | "mpesa_send_money" | "pochi_la_biashara";
+  label: string;
+  till_number?: string;
+  paybill_number?: string;
+  account_number?: string | null;
+  phone_number?: string;
+}
+
 export interface Company {
   id: number;
   name: string;
@@ -122,6 +131,9 @@ export interface Company {
   mpesa_paybill_number?: string;
   mpesa_account_number?: string;
   mpesa_phone_number?: string;
+  has_mpesa_credentials?: boolean;
+  has_manual_payment_options?: boolean;
+  manual_payment_options?: ManualPaymentOption[];
 }
 
 export interface CompanyCardProps {
@@ -183,12 +195,19 @@ export type CheckoutFormData = {
   pickup_location?: number | null;
   delivery_location?: number | null;
   send_email_updates?: boolean;
+  payment_marked_by_customer?: boolean;
+  customer_payment_reference?: string;
 };
 
 export interface GuestOrderResponse {
   order_id: string;
   user_email: string;
   generated_password: string;
+  email?: string;
+  password?: string;
+  receipt_token?: string;
+  payment_status?: string;
+  payment_marked_by_customer?: boolean;
 }
 
 export interface GuestPlaceOrderArgs extends CheckoutFormData {

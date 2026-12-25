@@ -253,6 +253,10 @@ export const AuthApi = createApi({
           pickup_location: data.body.pickup_location,
           delivery_location: data.body.delivery_location,
           send_email_updates: data.body.send_email_updates,
+          payment_marked_by_customer: Boolean(data.body.payment_marked_by_customer),
+          ...(data.body.customer_payment_reference
+            ? { customer_payment_reference: data.body.customer_payment_reference }
+            : {}),
         }
       }),
     }),
@@ -393,6 +397,37 @@ export const AuthApi = createApi({
         },
       }),
     }),
+    markOrderPaymentMade: builder.mutation<
+      {
+        detail: string;
+        order_id: number;
+        payment_status: string;
+        payment_marked_by_customer: boolean;
+        payment_marked_at?: string;
+        customer_payment_reference?: string | null;
+        alert_sent?: boolean;
+      },
+      {
+        order_id: string | number;
+        token?: string;
+        payment_method?: string;
+        payment_reference?: string;
+        receipt_token?: string;
+        email?: string;
+      }
+    >({
+      query: ({ order_id, token, payment_method, payment_reference, receipt_token, email }) => ({
+        url: `cart/orders/${order_id}/mark-payment-made/`,
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        body: {
+          ...(payment_method ? { payment_method } : {}),
+          ...(payment_reference ? { payment_reference } : {}),
+          ...(receipt_token ? { receipt_token } : {}),
+          ...(email ? { email } : {}),
+        },
+      }),
+    }),
     createSubscription: builder.mutation<UserSubscription, { plan_id: number; token: string; plan: { name: string; price: string; duration_days: number } }>({
       query: ({ plan_id, token, plan }) => ({
         url: `subscriptions/my-subscriptions/`,
@@ -462,6 +497,7 @@ export const {
   useCreatePickupLocationMutation,
   useCreateContactMessageMutation,
   useUpdatePaymentStatusMutation,
+  useMarkOrderPaymentMadeMutation,
   useCreateSubscriptionMutation,
   useInitiateMpesaStkPushSubscriptionMutation,
   useAddToCartGuestMutation,
