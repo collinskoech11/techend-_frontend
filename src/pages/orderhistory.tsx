@@ -21,6 +21,7 @@ import {
   CircularProgress,
   Chip,
   Grid,
+  useMediaQuery,
 } from "@mui/material";
 import OrderDetailsCard from "@/Components/OrderDetailsCard";
 import CloseIcon from '@mui/icons-material/Close';
@@ -91,12 +92,15 @@ const ProductRatingWidget: React.FC<{ productId: number; initialRating: number |
 
 function OrderHistory() {
   const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const router = useRouter();
   const token = Cookies.get("access");
   const [mounted, setMounted] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
   const [localOrders, setLocalOrders] = useState<LocalSavedOrder[]>([]);
   const [selectedLocalOrder, setSelectedLocalOrder] = useState<LocalSavedOrder | null>(null);
+  const hasAutoSelectedOrderRef = React.useRef(false);
+  const hasAutoSelectedLocalRef = React.useRef(false);
 
   useEffect(() => {
     setMounted(true);
@@ -107,15 +111,23 @@ function OrderHistory() {
         if (!saved.length) return null;
         if (prev) {
           const found = saved.find((o) => String(o.orderId) === String(prev.orderId));
-          if (found) return found;
+          return found || null;
         }
-        return saved[0];
+        return null;
       });
     };
     syncLocal();
     window.addEventListener("sj-local-orders-updated", syncLocal);
     return () => window.removeEventListener("sj-local-orders-updated", syncLocal);
   }, []);
+
+  // Auto-select the first locally saved order on desktop only (on mobile, open in a dialog when tapped)
+  useEffect(() => {
+    if (mounted && !isMobile && localOrders.length > 0 && !selectedLocalOrder && !hasAutoSelectedLocalRef.current) {
+      hasAutoSelectedLocalRef.current = true;
+      setSelectedLocalOrder(localOrders[0]);
+    }
+  }, [mounted, isMobile, localOrders, selectedLocalOrder]);
 
   const {
     data: checkout_data,
@@ -208,12 +220,13 @@ function OrderHistory() {
     }
   }, [checkout_data]);
 
-  // Open the most recent order by default when the list loads
+  // Open the most recent order by default on desktop only (on mobile, tap an order to open it in a dialog)
   useEffect(() => {
-    if (ordersList.length > 0 && !selectedOrder) {
+    if (mounted && !isMobile && ordersList.length > 0 && !selectedOrder && !hasAutoSelectedOrderRef.current) {
+      hasAutoSelectedOrderRef.current = true;
       setSelectedOrder(ordersList[0]);
     }
-  }, [checkout_data, selectedOrder]);
+  }, [mounted, isMobile, checkout_data, selectedOrder]);
 
   const SkeletonItem = () => (
     <Box
@@ -408,33 +421,76 @@ function OrderHistory() {
                 })}
               </Stack>
 
-              <Paper
-                sx={{
-                  p: { xs: 2.5, md: 4 },
-                  borderRadius: "24px",
-                  border: "1px solid rgba(0,0,0,0.06)",
-                  boxShadow: "0 12px 32px rgba(0,0,0,0.03)",
-                }}
-              >
-                {selectedLocalOrder && (
-                  <OrderProgressDetails
-                    order={selectedLocalOrder}
-                    onOrderUpdated={(updated) => {
-                      setSelectedLocalOrder(updated);
-                      setLocalOrders((prev) =>
-                        prev.map((o) => (String(o.orderId) === String(updated.orderId) ? updated : o))
-                      );
-                    }}
-                    onOrderRemoved={(removedId) => {
-                      const remaining = localOrders.filter((o) => String(o.orderId) !== String(removedId));
-                      setLocalOrders(remaining);
-                      setSelectedLocalOrder(remaining[0] || null);
-                    }}
-                  />
-                )}
-              </Paper>
+              {!isMobile && (
+                <Paper
+                  sx={{
+                    p: { xs: 2.5, md: 4 },
+                    borderRadius: "24px",
+                    border: "1px solid rgba(0,0,0,0.06)",
+                    boxShadow: "0 12px 32px rgba(0,0,0,0.03)",
+                  }}
+                >
+                  {selectedLocalOrder && (
+                    <OrderProgressDetails
+                      order={selectedLocalOrder}
+                      onOrderUpdated={(updated) => {
+                        setSelectedLocalOrder(updated);
+                        setLocalOrders((prev) =>
+                          prev.map((o) => (String(o.orderId) === String(updated.orderId) ? updated : o))
+                        );
+                      }}
+                      onOrderRemoved={(removedId) => {
+                        const remaining = localOrders.filter((o) => String(o.orderId) !== String(removedId));
+                        setLocalOrders(remaining);
+                        setSelectedLocalOrder(remaining[0] || null);
+                      }}
+                    />
+                  )}
+                </Paper>
+              )}
             </Box>
           </Container>
+
+          {/* Mobile Dialog for Saved Browser Order Details */}
+          <Dialog
+            open={isMobile && Boolean(selectedLocalOrder)}
+            onClose={() => setSelectedLocalOrder(null)}
+            fullWidth
+            maxWidth="sm"
+            scroll="paper"
+            PaperProps={{
+              sx: { borderRadius: "24px", m: 1.5, maxHeight: "90vh" },
+            }}
+          >
+            <DialogTitle sx={{ fontWeight: 900, pr: 6, pb: 1.5 }}>
+              Order #{selectedLocalOrder?.orderId} Progress
+              <IconButton
+                aria-label="close"
+                onClick={() => setSelectedLocalOrder(null)}
+                sx={{ position: "absolute", right: 12, top: 12, color: "#71717a", backgroundColor: "#f4f4f5" }}
+              >
+                <CloseIcon sx={{ fontSize: "1.15rem" }} />
+              </IconButton>
+            </DialogTitle>
+            <DialogContent dividers sx={{ p: 2.5 }}>
+              {selectedLocalOrder && (
+                <OrderProgressDetails
+                  order={selectedLocalOrder}
+                  onOrderUpdated={(updated) => {
+                    setSelectedLocalOrder(updated);
+                    setLocalOrders((prev) =>
+                      prev.map((o) => (String(o.orderId) === String(updated.orderId) ? updated : o))
+                    );
+                  }}
+                  onOrderRemoved={(removedId) => {
+                    const remaining = localOrders.filter((o) => String(o.orderId) !== String(removedId));
+                    setLocalOrders(remaining);
+                    setSelectedLocalOrder(null);
+                  }}
+                />
+              )}
+            </DialogContent>
+          </Dialog>
         </Box>
       );
     }
@@ -483,6 +539,202 @@ function OrderHistory() {
     );
   }
 
+  const renderSelectedOrderContent = (order: any) => (
+    <>
+      {/* Status Console */}
+      <Box sx={{ display: "flex", gap: 1.5, mb: 3.5, flexWrap: "wrap" }}>
+        <Chip
+          label={`Payment Status: ${order.payment_status}`}
+          size="small"
+          sx={{ fontWeight: 700, borderRadius: "8px", ...getPaymentChipStyle(order.payment_status) }}
+        />
+        {(() => {
+          const shipChip = getShippingChipStyle(
+            order.shipping_status,
+            order.cart?.status,
+            Boolean(order.pickup_location && !order.delivery_location)
+          );
+          return (
+            <Chip
+              label={`Shipping: ${shipChip.label}`}
+              size="small"
+              sx={{ fontWeight: 700, borderRadius: "8px", ...shipChip.style }}
+            />
+          );
+        })()}
+      </Box>
+
+      {/* Items & Ratings Table */}
+      <Typography variant="subtitle2" sx={{ fontWeight: 800, color: "#18181b", mb: 2, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+        Items Purchased ({order.cart?.items?.length || 0})
+      </Typography>
+      <Stack spacing={2} sx={{ mb: 4 }}>
+        {(order.cart?.items || []).map((cartItem: any, idx: number) => {
+          const prod = cartItem.product;
+          const imgUrl = prod.main_image
+            ? (prod.main_image.startsWith("http") ? prod.main_image : `https://res.cloudinary.com/dqokryv6u/${prod.main_image}`)
+            : "/assets/techendbanner.png";
+
+          return (
+            <Box
+              key={idx}
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 2,
+                p: 2,
+                borderRadius: "16px",
+                border: `1px solid ${alpha(theme.palette.divider, 0.05)}`,
+                backgroundColor: "#fafafa",
+              }}
+            >
+              <Box sx={{ width: 60, height: 60, borderRadius: "12px", overflow: "hidden", position: "relative", flexShrink: 0, backgroundColor: "#f4f4f5" }}>
+                <ProductImage src={imgUrl} alt={prod.title} width={60} height={60} style={{ objectFit: "cover" }} />
+              </Box>
+              <Box sx={{ flex: 1 }}>
+                {prod.slug ? (
+                  <Link href={`/product/${prod.slug}`} passHref>
+                    <Typography
+                      variant="subtitle2"
+                      sx={{
+                        fontWeight: 700,
+                        color: "#18181b",
+                        cursor: "pointer",
+                        "&:hover": { color: theme.palette.primary.main },
+                      }}
+                    >
+                      {prod.title}
+                    </Typography>
+                  </Link>
+                ) : (
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#18181b" }}>
+                    {prod.title}
+                  </Typography>
+                )}
+                <Typography variant="body2" sx={{ color: "#71717a", fontSize: "0.82rem" }}>
+                  Qty: {cartItem.quantity} &bull; Price: Kes {Number(prod.price).toLocaleString()}
+                </Typography>
+                {/* Rating Console */}
+                <ProductRatingWidget productId={prod.id} initialRating={cartItem.user_rating} />
+              </Box>
+            </Box>
+          );
+        })}
+      </Stack>
+
+      <Divider sx={{ my: 3.5, opacity: 0.5 }} />
+
+      {/* Delivery and Payment breakdown */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+          gap: 3,
+          mb: 1,
+        }}
+      >
+        <Box sx={{ display: "flex", gap: 1.5 }}>
+          <LocalShippingOutlinedIcon sx={{ color: theme.palette.primary.main, mt: 0.2 }} />
+          <Box>
+            <Typography variant="subtitle2" sx={{ fontWeight: 800, color: "#18181b" }}>
+              Delivery Method
+            </Typography>
+            {order.pickup_location ? (
+              <Box sx={{ mt: 0.5 }}>
+                <Typography variant="body2" sx={{ fontWeight: 600, color: "#27272a" }}>
+                  {order.pickup_location.name} (Store Pickup)
+                </Typography>
+                <Typography variant="caption" color="textSecondary" display="block" sx={{ mb: 1 }}>
+                  {order.pickup_location.address}, {order.pickup_location.city}
+                </Typography>
+                {order.pickup_location.gmaps_link && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<LocationOnIcon />}
+                    onClick={() => handleViewMap(order.pickup_location as PickupLocation)}
+                    sx={{ borderRadius: "8px", textTransform: "none", fontSize: "0.75rem", py: 0.4 }}
+                  >
+                    View on Map
+                  </Button>
+                )}
+              </Box>
+            ) : order.delivery_location ? (
+              <Box sx={{ mt: 0.5 }}>
+                <Typography variant="body2" sx={{ fontWeight: 600, color: "#27272a" }}>
+                  {order.delivery_location.location_name}
+                </Typography>
+                <Typography variant="caption" color="textSecondary" display="block">
+                  Route: {order.delivery_location.route}
+                </Typography>
+              </Box>
+            ) : (
+              <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
+                {order.address}, {order.city}, {order.state}, {order.postal_code}, {order.country}
+              </Typography>
+            )}
+          </Box>
+        </Box>
+
+        <Box sx={{ display: "flex", gap: 1.5 }}>
+          <CreditCardOutlinedIcon sx={{ color: theme.palette.primary.main, mt: 0.2 }} />
+          <Box>
+            <Typography variant="subtitle2" sx={{ fontWeight: 800, color: "#18181b" }}>
+              Payment Breakdown
+            </Typography>
+            <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
+              Method: <b>{order.payment_method || "Not Specified"}</b>
+            </Typography>
+            <Typography variant="body2" color="textSecondary" sx={{ mt: 0.2 }}>
+              Shipping Fee: Kes {Number(order.delivery_fee || 0).toLocaleString()}
+            </Typography>
+            <Typography variant="body2" sx={{ color: theme.palette.primary.main, fontWeight: 800, mt: 0.5 }}>
+              Total: Kes {Number(order.total_amount).toLocaleString()}
+            </Typography>
+
+            <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 2 }}>
+              <Button
+                variant="outlined"
+                size="small"
+                disabled={downloadingOrderId === order.id}
+                startIcon={
+                  downloadingOrderId === order.id ? (
+                    <CircularProgress size={14} />
+                  ) : (
+                    <ReceiptLongIcon />
+                  )
+                }
+                onClick={() => handleDownloadOrderReceipt(order)}
+                sx={{
+                  borderRadius: "8px",
+                  textTransform: "none",
+                  fontWeight: 700,
+                }}
+              >
+                {downloadingOrderId === order.id ? "Downloading..." : "Download Receipt"}
+              </Button>
+              {order.payment_status.toLowerCase() !== "paid" && (
+                <Link href={`/orderhistory/${order.id}`} passHref>
+                  <Button
+                    variant="contained"
+                    size="small"
+                    sx={{
+                      borderRadius: "8px",
+                      textTransform: "none",
+                      fontWeight: 700,
+                    }}
+                  >
+                    Complete Payment
+                  </Button>
+                </Link>
+              )}
+            </Stack>
+          </Box>
+        </Box>
+      </Box>
+    </>
+  );
+
   return (
     <Box sx={{ minHeight: "100vh", backgroundColor: "#fafafa", pb: 12 }}>
       {/* Header Banner */}
@@ -524,8 +776,8 @@ function OrderHistory() {
           />
         )}
         <Grid container spacing={4}>
-          {/* Left Master List - Collapses slightly if an order details panel is open */}
-          <Grid item xs={12} md={selectedOrder ? 4.8 : 12} sx={{ transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)" }}>
+          {/* Left Master List - Collapses slightly if an order details panel is open on desktop */}
+          <Grid item xs={12} md={!isMobile && selectedOrder ? 4.8 : 12} sx={{ transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)" }}>
             {checkout_loading ? (
               <Stack spacing={1}>
                 {Array.from({ length: 3 }).map((_, index) => (
@@ -539,8 +791,7 @@ function OrderHistory() {
                     key={item.id}
                     item={item}
                     onViewDetails={(selectedItem) => {
-                      // Toggle selected order
-                      if (selectedOrder && selectedOrder.id === selectedItem.id) {
+                      if (!isMobile && selectedOrder && selectedOrder.id === selectedItem.id) {
                         setSelectedOrder(null);
                       } else {
                         setSelectedOrder(selectedItem);
@@ -590,8 +841,8 @@ function OrderHistory() {
             )}
           </Grid>
 
-          {/* Right Details Panel - Dynamic Sticky Order Details */}
-          {selectedOrder && (
+          {/* Right Details Panel - Desktop Sticky Order Details */}
+          {!isMobile && selectedOrder && (
             <Grid item xs={12} md={7.2}>
               <Paper
                 sx={{
@@ -621,199 +872,54 @@ function OrderHistory() {
                   </IconButton>
                 </Box>
 
-                {/* Status Console */}
-                <Box sx={{ display: "flex", gap: 1.5, mb: 3.5, flexWrap: "wrap" }}>
-                  <Chip
-                    label={`Payment Status: ${selectedOrder.payment_status}`}
-                    size="small"
-                    sx={{ fontWeight: 700, borderRadius: "8px", ...getPaymentChipStyle(selectedOrder.payment_status) }}
-                  />
-                  {(() => {
-                    const shipChip = getShippingChipStyle(
-                      selectedOrder.shipping_status,
-                      selectedOrder.cart?.status,
-                      Boolean(selectedOrder.pickup_location && !selectedOrder.delivery_location)
-                    );
-                    return (
-                      <Chip
-                        label={`Shipping: ${shipChip.label}`}
-                        size="small"
-                        sx={{ fontWeight: 700, borderRadius: "8px", ...shipChip.style }}
-                      />
-                    );
-                  })()}
-                </Box>
-
-                {/* Items & Ratings Table */}
-                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: "#18181b", mb: 2, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                  Items Purchased ({selectedOrder.cart?.items?.length || 0})
-                </Typography>
-                <Stack spacing={2} sx={{ mb: 4 }}>
-                  {(selectedOrder.cart?.items || []).map((cartItem: any, idx: number) => {
-                    const prod = cartItem.product;
-                    const imgUrl = prod.main_image
-                      ? (prod.main_image.startsWith("http") ? prod.main_image : `https://res.cloudinary.com/dqokryv6u/${prod.main_image}`)
-                      : "/assets/techendbanner.png";
-
-                    return (
-                      <Box
-                        key={idx}
-                        sx={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 2,
-                          p: 2,
-                          borderRadius: "16px",
-                          border: `1px solid ${alpha(theme.palette.divider, 0.05)}`,
-                          backgroundColor: "#fafafa",
-                        }}
-                      >
-                        <Box sx={{ width: 60, height: 60, borderRadius: "12px", overflow: "hidden", position: "relative", flexShrink: 0, backgroundColor: "#f4f4f5" }}>
-                          <ProductImage src={imgUrl} alt={prod.title} width={60} height={60} style={{ objectFit: "cover" }} />
-                        </Box>
-                        <Box sx={{ flex: 1 }}>
-                          {prod.slug ? (
-                            <Link href={`/product/${prod.slug}`} passHref>
-                              <Typography
-                                variant="subtitle2"
-                                sx={{
-                                  fontWeight: 700,
-                                  color: "#18181b",
-                                  cursor: "pointer",
-                                  "&:hover": { color: theme.palette.primary.main },
-                                }}
-                              >
-                                {prod.title}
-                              </Typography>
-                            </Link>
-                          ) : (
-                            <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#18181b" }}>
-                              {prod.title}
-                            </Typography>
-                          )}
-                          <Typography variant="body2" sx={{ color: "#71717a", fontSize: "0.82rem" }}>
-                            Qty: {cartItem.quantity} &bull; Price: Kes {Number(prod.price).toLocaleString()}
-                          </Typography>
-                          {/* Rating Console */}
-                          <ProductRatingWidget productId={prod.id} initialRating={cartItem.user_rating} />
-                        </Box>
-                      </Box>
-                    );
-                  })}
-                </Stack>
-
-                <Divider sx={{ my: 3.5, opacity: 0.5 }} />
-
-                {/* Delivery and Payment breakdown */}
-                <Grid container spacing={3} sx={{ mb: 2 }}>
-                  <Grid item xs={12} sm={6}>
-                    <Box sx={{ display: "flex", gap: 1.5 }}>
-                      <LocalShippingOutlinedIcon sx={{ color: theme.palette.primary.main, mt: 0.2 }} />
-                      <Box>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 800, color: "#18181b" }}>
-                          Delivery Method
-                        </Typography>
-                        {selectedOrder.pickup_location ? (
-                          <Box sx={{ mt: 0.5 }}>
-                            <Typography variant="body2" sx={{ fontWeight: 600, color: "#27272a" }}>
-                              {selectedOrder.pickup_location.name} (Store Pickup)
-                            </Typography>
-                            <Typography variant="caption" color="textSecondary" display="block" sx={{ mb: 1 }}>
-                              {selectedOrder.pickup_location.address}, {selectedOrder.pickup_location.city}
-                            </Typography>
-                            {selectedOrder.pickup_location.gmaps_link && (
-                              <Button
-                                variant="outlined"
-                                size="small"
-                                startIcon={<LocationOnIcon />}
-                                onClick={() => handleViewMap(selectedOrder.pickup_location as PickupLocation)}
-                                sx={{ borderRadius: "8px", textTransform: "none", fontSize: "0.75rem", py: 0.4 }}
-                              >
-                                View on Map
-                              </Button>
-                            )}
-                          </Box>
-                        ) : selectedOrder.delivery_location ? (
-                          <Box sx={{ mt: 0.5 }}>
-                            <Typography variant="body2" sx={{ fontWeight: 600, color: "#27272a" }}>
-                              {selectedOrder.delivery_location.location_name}
-                            </Typography>
-                            <Typography variant="caption" color="textSecondary" display="block">
-                              Route: {selectedOrder.delivery_location.route}
-                            </Typography>
-                          </Box>
-                        ) : (
-                          <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
-                            {selectedOrder.address}, {selectedOrder.city}, {selectedOrder.state}, {selectedOrder.postal_code}, {selectedOrder.country}
-                          </Typography>
-                        )}
-                      </Box>
-                    </Box>
-                  </Grid>
-
-                  <Grid item xs={12} sm={6}>
-                    <Box sx={{ display: "flex", gap: 1.5 }}>
-                      <CreditCardOutlinedIcon sx={{ color: theme.palette.primary.main, mt: 0.2 }} />
-                      <Box>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 800, color: "#18181b" }}>
-                          Payment Breakdown
-                        </Typography>
-                        <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
-                          Method: <b>{selectedOrder.payment_method || "Not Specified"}</b>
-                        </Typography>
-                        <Typography variant="body2" color="textSecondary" sx={{ mt: 0.2 }}>
-                          Shipping Fee: Kes {Number(selectedOrder.delivery_fee || 0).toLocaleString()}
-                        </Typography>
-                        <Typography variant="body2" sx={{ color: theme.palette.primary.main, fontWeight: 800, mt: 0.5 }}>
-                          Total: Kes {Number(selectedOrder.total_amount).toLocaleString()}
-                        </Typography>
-
-                        <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 2 }}>
-                          <Button
-                            variant="outlined"
-                            size="small"
-                            disabled={downloadingOrderId === selectedOrder.id}
-                            startIcon={
-                              downloadingOrderId === selectedOrder.id ? (
-                                <CircularProgress size={14} />
-                              ) : (
-                                <ReceiptLongIcon />
-                              )
-                            }
-                            onClick={() => handleDownloadOrderReceipt(selectedOrder)}
-                            sx={{
-                              borderRadius: "8px",
-                              textTransform: "none",
-                              fontWeight: 700,
-                            }}
-                          >
-                            {downloadingOrderId === selectedOrder.id ? "Downloading..." : "Download Receipt"}
-                          </Button>
-                          {selectedOrder.payment_status.toLowerCase() !== "paid" && (
-                            <Link href={`/orderhistory/${selectedOrder.id}`} passHref>
-                              <Button
-                                variant="contained"
-                                size="small"
-                                sx={{
-                                  borderRadius: "8px",
-                                  textTransform: "none",
-                                  fontWeight: 700,
-                                }}
-                              >
-                                Complete Payment
-                              </Button>
-                            </Link>
-                          )}
-                        </Stack>
-                      </Box>
-                    </Box>
-                  </Grid>
-                </Grid>
+                {renderSelectedOrderContent(selectedOrder)}
               </Paper>
             </Grid>
           )}
         </Grid>
       </Container>
+
+      {/* Mobile Full Order Details Dialog */}
+      <Dialog
+        open={isMobile && Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        fullWidth
+        maxWidth="sm"
+        scroll="paper"
+        PaperProps={{
+          sx: { borderRadius: "24px", m: 1.5, maxHeight: "90vh" },
+        }}
+      >
+        {selectedOrder && (
+          <>
+            <DialogTitle sx={{ pb: 1.5, pr: 6 }}>
+              <Typography variant="h6" sx={{ fontWeight: 900, color: "#18181b" }}>
+                Order #{selectedOrder.id} Details
+              </Typography>
+              <Typography variant="body2" sx={{ color: "#71717a", fontWeight: 500 }}>
+                Store: <b>{selectedOrder.company_name || "SokoJunction"}</b>
+              </Typography>
+              <IconButton
+                aria-label="close"
+                onClick={() => setSelectedOrder(null)}
+                sx={{
+                  position: "absolute",
+                  right: 12,
+                  top: 12,
+                  color: "#71717a",
+                  backgroundColor: "#f4f4f5",
+                  "&:hover": { backgroundColor: "#e4e4e7" },
+                }}
+              >
+                <CloseIcon sx={{ fontSize: "1.15rem" }} />
+              </IconButton>
+            </DialogTitle>
+            <DialogContent dividers sx={{ p: 2.5 }}>
+              {renderSelectedOrderContent(selectedOrder)}
+            </DialogContent>
+          </>
+        )}
+      </Dialog>
 
       {/* Map Dialog */}
       <Dialog
