@@ -628,6 +628,9 @@ const OrderSuccessScreen = ({
           orderTotal,
           amountPaid,
           balance,
+          isWhitelabeled: Boolean(companyData?.is_whitelabeled),
+          primaryColor: companyData?.primary_color || null,
+          accentColor: companyData?.accent_color || companyData?.secondary_color || null,
         },
       });
       toast.success("Receipt PDF downloaded!");

@@ -337,6 +337,9 @@ export const OrderProgressDetails: React.FC<OrderProgressDetailsProps> = ({
           orderTotal: merged.totalAmount,
           amountPaid: merged.paidAmount,
           balance: merged.balance,
+          isWhitelabeled: Boolean(companyData?.is_whitelabeled),
+          primaryColor: companyData?.primary_color || null,
+          accentColor: companyData?.accent_color || companyData?.secondary_color || null,
         },
       });
       toast.success("Receipt PDF downloaded!");
