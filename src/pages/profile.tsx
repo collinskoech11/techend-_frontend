@@ -7,6 +7,7 @@ import {
   Grid,
   Chip,
   useTheme,
+  useMediaQuery,
   Avatar,
   Paper,
   alpha,
@@ -45,6 +46,7 @@ const SectionHeader = ({ title }) => (
 
 function ProfilePage() {
   const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const [userDetails, setUserDetails] = useState(JSON.parse(Cookies.get("user") || "{}"));
   const [tab, setTab] = useState(0);
   const [editMode, setEditMode] = useState(false);
@@ -114,13 +116,18 @@ function ProfilePage() {
       <Grid container spacing={4}>
         <Grid item xs={12} md={3}>
           <Tabs
-            orientation="vertical"
+            orientation={isMobile ? "horizontal" : "vertical"}
+            variant="scrollable"
+            scrollButtons="auto"
+            allowScrollButtonsMobile
             value={tab}
             onChange={handleTabChange}
             sx={{
               '& .MuiTabs-indicator': { display: 'none' },
               borderRight: { md: `1px solid ${theme.palette.divider}` },
-              pr: { md: 2 }
+              borderBottom: { xs: `1px solid ${theme.palette.divider}`, md: 'none' },
+              pr: { md: 2 },
+              pb: { xs: 1, md: 0 },
             }}
           >
             <StyledTab icon={<PersonOutlineIcon sx={{ mr: 2 }} />} iconPosition="start" label="Account Settings" />

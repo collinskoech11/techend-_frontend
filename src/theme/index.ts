@@ -309,6 +309,25 @@ export const createAppTheme = (primaryColor: string, secondaryColor: string = "#
           },
         },
       },
+      MuiTabs: {
+        defaultProps: {
+          scrollButtons: 'auto',
+          allowScrollButtonsMobile: true,
+        },
+        styleOverrides: {
+          root: {
+            maxWidth: '100%',
+          },
+          scroller: {
+            WebkitOverflowScrolling: 'touch',
+          },
+          scrollButtons: {
+            '&.Mui-disabled': {
+              opacity: 0.25,
+            },
+          },
+        },
+      },
     },
   });
 };
