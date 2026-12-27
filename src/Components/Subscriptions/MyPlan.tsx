@@ -8,11 +8,11 @@ import {
     Button,
     useTheme,
     Box,
-    Grid,
     List,
     Alert,
     Skeleton // Added Skeleton
 } from "@mui/material";
+import Grid from "@/Components/Grid";
 import router from "next/router";
 import React, { useEffect, useState } from "react";
 import { PricingCard } from "@/StyledComponents/Hero";
@@ -89,7 +89,7 @@ function MyPlan() {
             {isLoading ? (
                 <Grid container spacing={3} alignItems="flex-end">
                     {[...Array(3)].map((_, cardIndex) => (
-                        <Grid item md={4} xs={12} key={cardIndex}>
+                        <Grid size={{ xs: 12, md: 4 }} key={cardIndex}>
                             <PricingCard
                                 sx={{
                                     pt: 6,
@@ -125,7 +125,7 @@ function MyPlan() {
                 <Alert severity="error">Failed to load subscription details.</Alert>
             ) : activeSubscription?.start_date ? (
                 <Grid container spacing={3} alignItems="flex-end">
-                    <Grid item xs={12}>
+                    <Grid size={{ xs: 12 }}>
                         <PricingCard
                             sx={{
                                 position: "relative",
@@ -178,7 +178,7 @@ function MyPlan() {
                                         variant="h6"
                                         sx={{ mr: 0.5, fontWeight: 700, opacity: 0.7 }}
                                     >
-                                        Ksh
+                                        Kes
                                     </Typography>
                                     {activeSubscription?.plan?.price}
                                 </Typography>
@@ -278,7 +278,7 @@ function MyPlan() {
                         const isCommissionPlan = plan.billing === "fee on all sales";
 
                         return (
-                            <Grid item xs={12} lg={4} key={plan.title}>
+                            <Grid size={{ xs: 12, lg: 4 }} key={plan.title}>
                                 <PricingCard
                                     sx={{
                                         position: "relative",
@@ -344,7 +344,7 @@ function MyPlan() {
                                                         variant="h6"
                                                         sx={{ mr: 0.5, fontWeight: 700, opacity: 0.7 }}
                                                     >
-                                                        Ksh
+                                                        Kes
                                                     </Typography>
                                                     {plan?.price}
                                                 </>

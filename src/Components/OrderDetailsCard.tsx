@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import {
   Box,
   Typography,
-  Grid,
   Card,
   CardContent,
   Button,
@@ -10,6 +9,7 @@ import {
   useTheme,
   Chip,
 } from "@mui/material";
+import Grid from "@/Components/Grid";
 import { format } from "date-fns";
 import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
 
@@ -137,7 +137,7 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
     >
       <CardContent sx={{ p: 2.5, "&:last-child": { pb: 2.5 } }}>
         <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} sm={8}>
+          <Grid size={{ xs: 12, sm: 8 }}>
             <Box sx={{ display: "flex", gap: 1, mb: 1, flexWrap: "wrap" }}>
               <Chip
                 label={`Order #${item.id}`}
@@ -184,7 +184,7 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
             </Typography>
           </Grid>
           {onViewDetails && (
-            <Grid item xs={12} sm={4} sx={{ display: "flex", justifyContent: { xs: "flex-start", sm: "flex-end" } }}>
+            <Grid size={{ xs: 12, sm: 4 }} sx={{ display: "flex", justifyContent: { xs: "flex-start", sm: "flex-end" } }}>
               <Button
                 variant={isActive ? "contained" : "text"}
                 size="small"
