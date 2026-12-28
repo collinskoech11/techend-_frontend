@@ -105,6 +105,87 @@ export const createAppTheme = (primaryColor: string, secondaryColor: string = "#
           },
         },
       },
+      MuiChip: {
+        styleOverrides: {
+          root: {
+            fontWeight: 700,
+            borderRadius: '8px',
+            borderWidth: '1px',
+            borderStyle: 'solid',
+            borderColor: 'rgba(100, 116, 139, 0.28)',
+            transition:
+              'transform 0.15s ease, background-color 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease',
+            '&.MuiChip-colorDefault': {
+              backgroundColor: 'rgba(100, 116, 139, 0.09)',
+              color: '#334155',
+              borderColor: 'rgba(100, 116, 139, 0.28)',
+              '& .MuiChip-icon, & .MuiChip-deleteIcon': {
+                color: '#475569',
+              },
+            },
+            '&.MuiChip-colorPrimary': {
+              backgroundColor: alpha(accent, 0.1),
+              color: accent,
+              borderColor: alpha(accent, 0.35),
+              '& .MuiChip-icon, & .MuiChip-deleteIcon': {
+                color: accent,
+              },
+            },
+            '&.MuiChip-colorSecondary': {
+              backgroundColor: alpha(secondaryColor, 0.1),
+              color: secondaryColor,
+              borderColor: alpha(secondaryColor, 0.36),
+              '& .MuiChip-icon, & .MuiChip-deleteIcon': {
+                color: secondaryColor,
+              },
+            },
+            '&.MuiChip-colorSuccess': {
+              backgroundColor: 'rgba(16, 185, 129, 0.1)',
+              color: '#047857',
+              borderColor: 'rgba(16, 185, 129, 0.36)',
+              '& .MuiChip-icon, & .MuiChip-deleteIcon': {
+                color: '#059669',
+              },
+            },
+            '&.MuiChip-colorWarning': {
+              backgroundColor: 'rgba(245, 158, 11, 0.12)',
+              color: '#B45309',
+              borderColor: 'rgba(245, 158, 11, 0.42)',
+              '& .MuiChip-icon, & .MuiChip-deleteIcon': {
+                color: '#D97706',
+              },
+            },
+            '&.MuiChip-colorError': {
+              backgroundColor: 'rgba(239, 68, 68, 0.1)',
+              color: '#B91C1C',
+              borderColor: 'rgba(239, 68, 68, 0.36)',
+              '& .MuiChip-icon, & .MuiChip-deleteIcon': {
+                color: '#DC2626',
+              },
+            },
+            '&.MuiChip-colorInfo': {
+              backgroundColor: 'rgba(59, 130, 246, 0.1)',
+              color: '#1D4ED8',
+              borderColor: 'rgba(59, 130, 246, 0.36)',
+              '& .MuiChip-icon, & .MuiChip-deleteIcon': {
+                color: '#2563EB',
+              },
+            },
+          },
+          outlined: {
+            borderWidth: '1px',
+          },
+          clickable: {
+            '&:hover': {
+              transform: 'translateY(-1px)',
+              filter: 'brightness(0.97)',
+            },
+            '&:active': {
+              transform: 'scale(0.96)',
+            },
+          },
+        },
+      },
       MuiOutlinedInput: {
         styleOverrides: {
           root: {

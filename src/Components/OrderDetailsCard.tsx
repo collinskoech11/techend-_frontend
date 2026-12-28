@@ -55,17 +55,25 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
   };
 
   const getPaymentChipStyle = (status: string) => {
-    if (status.toLowerCase() === "paid") {
+    const normalized = (status || "").toLowerCase();
+    if (normalized === "paid") {
       return {
-        backgroundColor: "rgba(16, 185, 129, 0.08)",
-        color: "#059669",
-        border: "1px solid rgba(16, 185, 129, 0.2)",
+        backgroundColor: "rgba(16, 185, 129, 0.1)",
+        color: "#047857",
+        border: "1px solid rgba(16, 185, 129, 0.36)",
+      };
+    }
+    if (normalized === "cancelled" || normalized === "failed") {
+      return {
+        backgroundColor: "rgba(239, 68, 68, 0.1)",
+        color: "#B91C1C",
+        border: "1px solid rgba(239, 68, 68, 0.36)",
       };
     }
     return {
-      backgroundColor: "rgba(245, 158, 11, 0.08)",
-      color: "#d97706",
-      border: "1px solid rgba(245, 158, 11, 0.2)",
+      backgroundColor: "rgba(245, 158, 11, 0.12)",
+      color: "#B45309",
+      border: "1px solid rgba(245, 158, 11, 0.42)",
     };
   };
 
@@ -76,9 +84,9 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
       return {
         label: isPickup ? "Collected / Delivered" : "Delivered",
         style: {
-          backgroundColor: "rgba(16, 185, 129, 0.08)",
-          color: "#059669",
-          border: "1px solid rgba(16, 185, 129, 0.2)",
+          backgroundColor: "rgba(16, 185, 129, 0.1)",
+          color: "#047857",
+          border: "1px solid rgba(16, 185, 129, 0.36)",
         }
       };
     }
@@ -86,9 +94,9 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
       return {
         label: isPickup ? "Ready for Pickup" : "Out for Delivery",
         style: {
-          backgroundColor: "rgba(59, 130, 246, 0.08)",
-          color: "#2563eb",
-          border: "1px solid rgba(59, 130, 246, 0.2)",
+          backgroundColor: "rgba(59, 130, 246, 0.1)",
+          color: "#1D4ED8",
+          border: "1px solid rgba(59, 130, 246, 0.36)",
         }
       };
     }
@@ -96,18 +104,18 @@ const OrderDetailsCard: React.FC<OrderDetailsCardProps> = ({ item, onViewDetails
       return {
         label: "Cancelled",
         style: {
-          backgroundColor: "rgba(239, 68, 68, 0.08)",
-          color: "#dc2626",
-          border: "1px solid rgba(239, 68, 68, 0.2)",
+          backgroundColor: "rgba(239, 68, 68, 0.1)",
+          color: "#B91C1C",
+          border: "1px solid rgba(239, 68, 68, 0.36)",
         }
       };
     }
     return {
       label: "Preparing Order",
       style: {
-        backgroundColor: "rgba(245, 158, 11, 0.08)",
-        color: "#d97706",
-        border: "1px solid rgba(245, 158, 11, 0.2)",
+        backgroundColor: "rgba(245, 158, 11, 0.12)",
+        color: "#B45309",
+        border: "1px solid rgba(245, 158, 11, 0.42)",
       }
     };
   };
