@@ -35,6 +35,7 @@ import StoreOutlinedIcon from "@mui/icons-material/StoreOutlined";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import Cookies from "js-cookie";
+import { clearShopAuthSession } from "@/utils/authTokens";
 import { useGetCompanyBySlugQuery } from "@/Api/services";
 import { useCart } from "@/contexts/CartContext";
 import { CartMenu } from "./CartMin";
@@ -188,11 +189,8 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
   };
 
   const handleLogout = () => {
-    Cookies.remove("username");
-    Cookies.remove("access");
-    Cookies.remove("refresh");
+    clearShopAuthSession();
     Cookies.remove("shopname");
-    Cookies.remove("user");
     setUser(undefined);
     setUsername(null);
     setAnchorEl(null);

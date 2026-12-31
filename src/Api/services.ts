@@ -3,6 +3,12 @@ import dotenv from "dotenv";
 import Cookies from "js-cookie";
 import { Paginated, Product, Company, CheckoutResponse, CheckoutFormData, PickupLocation, DeliveryLocation, Cart, GuestOrderResponse, GuestPlaceOrderArgs, LipaNaMpesaResponse, UserSubscription, InitiateMpesaStkPushSubscriptionResponse } from "@/Types";
 import { getResolvedBackendUrl, probeAndResolveBackendUrl } from "@/utils/backendConfig";
+import {
+  getShopAccessToken,
+  getShopRefreshToken,
+  isJwtExpiredOrExpiringSoon,
+  refreshShopAuthTokens,
+} from "@/utils/authTokens";
 
 
 dotenv.config();
@@ -37,9 +43,107 @@ const dynamicBaseQuery: BaseQueryFn<
   return result;
 };
 
+const AUTH_SKIP_REFRESH_PATHS = [
+  "users/api/token/refresh/",
+  "users/login/",
+  "users/register/",
+  "auth/send-reset-otp/",
+  "auth/verify-reset-otp/",
+];
+
+function isAuthSkipPath(url: string): boolean {
+  const normalized = url.replace(/^\/+/, "");
+  return AUTH_SKIP_REFRESH_PATHS.some((p) => normalized.startsWith(p));
+}
+
+function hasAuthorizationHeader(args: string | FetchArgs): boolean {
+  if (typeof args === "string" || !args.headers) return false;
+  if (args.headers instanceof Headers) {
+    return args.headers.has("Authorization") || args.headers.has("authorization");
+  }
+  if (Array.isArray(args.headers)) {
+    return args.headers.some(([k]) => k.toLowerCase() === "authorization");
+  }
+  return Object.keys(args.headers).some((k) => k.toLowerCase() === "authorization");
+}
+
+function cloneArgsWithToken(args: string | FetchArgs, accessToken: string): string | FetchArgs {
+  if (typeof args === "string") {
+    return {
+      url: args,
+      headers: { Authorization: `Bearer ${accessToken}` },
+    };
+  }
+  const existingHeaders =
+    args.headers instanceof Headers
+      ? Object.fromEntries(args.headers.entries())
+      : Array.isArray(args.headers)
+      ? Object.fromEntries(args.headers)
+      : { ...(args.headers as Record<string, string> | undefined) };
+
+  delete existingHeaders["authorization"];
+  existingHeaders["Authorization"] = `Bearer ${accessToken}`;
+
+  return {
+    ...args,
+    headers: existingHeaders,
+  };
+}
+
+const baseQueryWithReauth: BaseQueryFn<
+  string | FetchArgs,
+  unknown,
+  FetchBaseQueryError
+> = async (args, api, extraOptions) => {
+  const reqUrl = typeof args === "string" ? args : args.url || "";
+  const skipAuthRefresh = isAuthSkipPath(reqUrl);
+  let requestArgs: string | FetchArgs = args;
+
+  if (!skipAuthRefresh && hasAuthorizationHeader(args)) {
+    const currentAccess = getShopAccessToken();
+    const refreshToken = getShopRefreshToken();
+
+    if ((!currentAccess || isJwtExpiredOrExpiringSoon(currentAccess, 300)) && refreshToken) {
+      const proactive = await refreshShopAuthTokens();
+      if (proactive.status === "ok") {
+        requestArgs = cloneArgsWithToken(args, proactive.access);
+      }
+    } else if (currentAccess) {
+      requestArgs = cloneArgsWithToken(args, currentAccess);
+    }
+  }
+
+  let result = await dynamicBaseQuery(requestArgs, api, extraOptions);
+
+  if (result.error && !skipAuthRefresh) {
+    const errorStatus = result.error.status;
+    const errorData = result.error.data as any;
+    const isTokenExpired =
+      errorStatus === 401 ||
+      errorData?.code === "token_not_valid" ||
+      (errorData?.detail &&
+        typeof errorData.detail === "string" &&
+        (errorData.detail.includes("token_not_valid") ||
+          errorData.detail.toLowerCase().includes("token is invalid or expired")));
+
+    if (isTokenExpired && getShopRefreshToken()) {
+      const refreshRes = await refreshShopAuthTokens();
+      if (refreshRes.status === "ok") {
+        result = await dynamicBaseQuery(
+          cloneArgsWithToken(requestArgs, refreshRes.access),
+          api,
+          extraOptions
+        );
+      }
+    }
+  }
+
+  return result;
+};
+
 export const AuthApi = createApi({
   reducerPath: "AuthApi",
-  baseQuery: dynamicBaseQuery,
+  baseQuery: baseQueryWithReauth,
 
   endpoints: (builder) => ({
     getUser: builder.query({

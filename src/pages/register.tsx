@@ -2,6 +2,7 @@ import { Box, CircularProgress, Typography, IconButton, InputAdornment, TextFiel
 import React, { useEffect, useState } from "react";
 import { useUserRegistrationMutation } from "@/Api/services";
 import Cookies from "js-cookie";
+import { saveShopAuthSession } from "@/utils/authTokens";
 import toast from "react-hot-toast";
 import Link from "next/link";
 import { z } from "zod";
@@ -40,9 +41,7 @@ const [shopname, setShopName] = useState(() => Cookies.get("shopname") || "teche
       const response = await register({ body: formData });
       if (response.data) {
         const { access, refresh, user } = response.data;
-        Cookies.set("access", access, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("refresh", refresh, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("user", JSON.stringify(user), { expires: 7, secure: false, sameSite: "Strict" });
+        saveShopAuthSession({ access, refresh, user });
         toast.success("Successful registration");
         router.push(`/shop/${shopname}`);
       } else if (response.error) {

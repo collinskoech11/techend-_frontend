@@ -10,6 +10,7 @@ import {
 import React, { useEffect, useState } from "react";
 import { useUserLoginMutation } from "@/Api/services";
 import Cookies from "js-cookie";
+import { saveShopAuthSession } from "@/utils/authTokens";
 import toast from "react-hot-toast";
 import Link from "next/link";
 import { z } from "zod";
@@ -48,10 +49,7 @@ function Login() {
       const response = await login({ body: formData });
       if (response.data) {
         const { access, refresh, user } = response.data;
-        Cookies.set("access", access, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("refresh", refresh, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("username", user.username, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("user", JSON.stringify(user), { expires: 7, secure: false, sameSite: "Strict" });
+        saveShopAuthSession({ access, refresh, user });
 
         toast.success(<Typography>Log in success</Typography>);
         router.push(`/shop/${shopname}`);
