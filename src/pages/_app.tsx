@@ -12,6 +12,12 @@ import { Toaster } from "react-hot-toast";
 
 import Navbar from "@/Components/Navbar";
 import Footer from "@/Components/Footer";
+import {
+  getShopAccessToken,
+  getShopRefreshToken,
+  isJwtExpiredOrExpiringSoon,
+  refreshShopAuthTokens,
+} from "@/utils/authTokens";
 
 const GA_IDS: Record<string, string> = {
   "sokojunction.com": "G-F23L8C9HPP",
@@ -28,6 +34,32 @@ function App({ Component, pageProps }: AppProps) {
       const hostname = window.location.hostname;
       setGA_ID(GA_IDS[hostname] || "G-F23L8C9HPP");
     }
+  }, []);
+
+  // Silently re-authenticate customer session in the background if refresh token exists
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const maybeSilentRefresh = () => {
+      const refresh = getShopRefreshToken();
+      if (!refresh) return;
+      const access = getShopAccessToken();
+      if (!access || isJwtExpiredOrExpiringSoon(access, 600)) {
+        refreshShopAuthTokens().catch(() => {});
+      }
+    };
+
+    maybeSilentRefresh();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        maybeSilentRefresh();
+      }
+    };
+    window.addEventListener("focus", maybeSilentRefresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", maybeSilentRefresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   const triggerCartRefetch = () => {

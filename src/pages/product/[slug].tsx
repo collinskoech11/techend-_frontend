@@ -1222,6 +1222,9 @@ function ProductDetailView() {
           <Tabs
             value={activeTab}
             onChange={(_e, v) => setActiveTab(v)}
+            variant="scrollable"
+            scrollButtons="auto"
+            allowScrollButtonsMobile
             sx={{
               borderBottom: "1px solid rgba(0, 0, 0, 0.06)",
               "& .MuiTabs-indicator": {

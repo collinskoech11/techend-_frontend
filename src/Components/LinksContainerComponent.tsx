@@ -15,7 +15,6 @@ import {
   useTheme,
   ListItemIcon,
   Tooltip,
-  Badge,
   Avatar,
   Drawer,
   List,
@@ -28,7 +27,6 @@ import MenuIcon from "@mui/icons-material/Menu";
 import CloseIcon from "@mui/icons-material/Close";
 import PersonOutline from "@mui/icons-material/PersonOutline";
 import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
-import NotificationsNoneOutlined from "@mui/icons-material/NotificationsNoneOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import AccountCircleOutlined from "@mui/icons-material/AccountCircleOutlined";
 import ShoppingBagOutlinedIcon from "@mui/icons-material/ShoppingBagOutlined";
@@ -37,6 +35,7 @@ import StoreOutlinedIcon from "@mui/icons-material/StoreOutlined";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import Cookies from "js-cookie";
+import { clearShopAuthSession } from "@/utils/authTokens";
 import { useGetCompanyBySlugQuery } from "@/Api/services";
 import { useCart } from "@/contexts/CartContext";
 import { CartMenu } from "./CartMin";
@@ -190,11 +189,8 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
   };
 
   const handleLogout = () => {
-    Cookies.remove("username");
-    Cookies.remove("access");
-    Cookies.remove("refresh");
+    clearShopAuthSession();
     Cookies.remove("shopname");
-    Cookies.remove("user");
     setUser(undefined);
     setUsername(null);
     setAnchorEl(null);
@@ -294,6 +290,7 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
                 display: "flex",
                 alignItems: "center",
                 gap: 1,
+                minWidth: 0,
                 cursor: "pointer",
                 userSelect: "none",
                 transition: "opacity 0.2s ease",
@@ -310,24 +307,27 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
                   src={navbarLogoUrl}
                   alt={displayedBrand}
                   sx={{
-                    height: 38,
+                    height: 36,
                     width: "auto",
-                    maxHeight: 38,
-                    maxWidth: 100,
+                    maxHeight: 36,
+                    maxWidth: { xs: 44, sm: 90 },
                     objectFit: "contain",
+                    flexShrink: 0,
                   }}
                 />
               )}
                 <Typography
                   variant="h5"
                   component="div"
+                  noWrap
                   sx={{
                     fontFamily: "'Cormorant Garamond', 'Playfair Display', Georgia, serif",
                     fontWeight: 700,
-                    fontSize: { xs: "1.45rem", sm: "1.7rem", md: "1.9rem" },
+                    fontSize: { xs: "1.3rem", sm: "1.65rem", md: "1.85rem" },
                     letterSpacing: "-0.02em",
                     color: "#18181b",
-                    lineHeight: 1,
+                    lineHeight: 1.1,
+                    maxWidth: { xs: 165, sm: 260, md: 360 },
                     transition: "color 0.2s ease",
                   }}
                 >
@@ -382,56 +382,24 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
               }}
             >
               {user && (
-                <>
-                  <Tooltip title="Order History" arrow>
-                    <IconButton
-                      onClick={() => router.push("/orderhistory")}
-                      sx={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: "50%",
-                        color: "#52525b",
-                        transition: "all 0.25s ease",
-                        "&:hover": {
-                          backgroundColor: alpha(theme.palette.primary.main, 0.08),
-                          color: theme.palette.primary.main,
-                        },
-                      }}
-                    >
-                      <HistoryOutlined sx={{ fontSize: "1.3rem" }} />
-                    </IconButton>
-                  </Tooltip>
-
-                  <Tooltip title="Notifications" arrow>
-                    <IconButton
-                      sx={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: "50%",
-                        color: "#52525b",
-                        transition: "all 0.25s ease",
-                        "&:hover": {
-                          backgroundColor: alpha(theme.palette.primary.main, 0.08),
-                          color: theme.palette.primary.main,
-                        },
-                      }}
-                    >
-                      <Badge
-                        variant="dot"
-                        sx={{
-                          "& .MuiBadge-badge": {
-                            backgroundColor: theme.palette.primary.main,
-                            width: 8,
-                            height: 8,
-                            borderRadius: "50%",
-                          },
-                        }}
-                      >
-                        <NotificationsNoneOutlined sx={{ fontSize: "1.3rem" }} />
-                      </Badge>
-                    </IconButton>
-                  </Tooltip>
-                </>
+                <Tooltip title="Order History" arrow>
+                  <IconButton
+                    onClick={() => router.push("/orderhistory")}
+                    sx={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: "50%",
+                      color: "#52525b",
+                      transition: "all 0.25s ease",
+                      "&:hover": {
+                        backgroundColor: alpha(theme.palette.primary.main, 0.08),
+                        color: theme.palette.primary.main,
+                      },
+                    }}
+                  >
+                    <HistoryOutlined sx={{ fontSize: "1.3rem" }} />
+                  </IconButton>
+                </Tooltip>
               )}
 
               {/* Shopping Bag Button */}
@@ -673,11 +641,13 @@ const LinksContainerComponent = forwardRef((_props, ref) => {
                 />
               )}
               <Typography
+                noWrap
                 sx={{
                   fontFamily: "'Cormorant Garamond', 'Playfair Display', Georgia, serif",
-                  fontSize: "1.5rem",
+                  fontSize: "1.35rem",
                   fontWeight: 700,
                   color: "#18181b",
+                  maxWidth: 165,
                 }}
               >
                 {displayedBrand}

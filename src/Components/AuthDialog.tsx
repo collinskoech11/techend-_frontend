@@ -15,6 +15,7 @@ import {
 import React, { useEffect, useState } from "react";
 import { useUserLoginMutation, useUserRegistrationMutation } from "@/Api/services";
 import Cookies from "js-cookie";
+import { saveShopAuthSession } from "@/utils/authTokens";
 import toast from "react-hot-toast";
 import { useRouter } from "next/router";
 import { z } from "zod";
@@ -95,10 +96,7 @@ function AuthDialog({ onTrigger, forceOpen = false,  onClose }) {
       const response = await login({ body: payload });
       if (response.data) {
         const { access, refresh, user } = response.data;
-        Cookies.set("access", access, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("refresh", refresh, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("username", user.username, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("user", JSON.stringify(user), { expires: 7, secure: false, sameSite: "Strict" });
+        saveShopAuthSession({ access, refresh, user });
         setLoggedInUser(user.username);
         setOpen(false);
         onTrigger();
@@ -128,10 +126,7 @@ function AuthDialog({ onTrigger, forceOpen = false,  onClose }) {
       const response = await register({ body: payload });
       if (response.data) {
         const { access, refresh, user } = response.data;
-        Cookies.set("access", access, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("refresh", refresh, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("username", user.username, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("user", JSON.stringify(user), { expires: 7, secure: false, sameSite: "Strict" });
+        saveShopAuthSession({ access, refresh, user });
         setLoggedInUser(user.username);
         toast.success("Successful registration");
         setOpen(false);

@@ -26,7 +26,24 @@ export interface FallbackReceiptData {
   orderTotal: number;
   amountPaid: number;
   balance: number;
+  isWhitelabeled?: boolean;
+  primaryColor?: string | null;
+  accentColor?: string | null;
 }
+
+const hexToPdfRgb = (hex?: string | null, fallback: [number, number, number] = [0.208, 0.251, 0.561]): [number, number, number] => {
+  if (!hex) return fallback;
+  let clean = hex.trim().replace(/^#/, "");
+  if (clean.length === 3) {
+    clean = clean.split("").map((c) => c + c).join("");
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return fallback;
+  return [
+    parseInt(clean.slice(0, 2), 16) / 255,
+    parseInt(clean.slice(2, 4), 16) / 255,
+    parseInt(clean.slice(4, 6), 16) / 255,
+  ];
+};
 
 const escapePdfText = (input: string): string =>
   input
@@ -115,17 +132,22 @@ export const buildFallbackReceiptPdfBlob = (data: FallbackReceiptData): Blob => 
     );
   };
 
+  const SOKO_BLUE: [number, number, number] = [0.208, 0.251, 0.561]; // #35408F
+  const SOKO_ORANGE: [number, number, number] = [0.937, 0.361, 0.165]; // #EF5C2A
+  const brandPrimary: [number, number, number] = data.isWhitelabeled
+    ? hexToPdfRgb(data.primaryColor, [0.07, 0.09, 0.15])
+    : SOKO_BLUE;
+  const brandAccent: [number, number, number] = data.isWhitelabeled
+    ? hexToPdfRgb(data.accentColor, brandPrimary)
+    : SOKO_ORANGE;
+
   const statusLower = (data.paymentStatus || "").toLowerCase();
   const isPaid = statusLower === "paid" || data.balance <= 0;
   const isPartial = !isPaid && data.amountPaid > 0;
   const isAwaiting = !isPaid && !isPartial && statusLower === "awaiting confirmation";
 
   const docTitle = isPaid ? "RECEIPT" : isPartial ? "PARTIAL RECEIPT & INVOICE" : "INVOICE";
-  const titleRgb: [number, number, number] = isPaid
-    ? [0.08, 0.5, 0.24]
-    : isPartial || isAwaiting
-    ? [0.71, 0.33, 0.04]
-    : [0.75, 0.12, 0.18];
+  const titleRgb: [number, number, number] = isPaid ? brandPrimary : brandAccent;
   const badgeLabel = isPaid
     ? "PAID IN FULL"
     : isPartial
@@ -144,26 +166,37 @@ export const buildFallbackReceiptPdfBlob = (data: FallbackReceiptData): Blob => 
     ? [0.57, 0.25, 0.05]
     : [0.6, 0.11, 0.11];
 
-  // Clean white header with bold dark bottom border (matching ORDER_DOCUMENT_TEMPLATE email design)
-  drawText(data.shopName, marginX, pageHeight - 54, 19, true, [0.07, 0.09, 0.15]);
-  drawRightText(docTitle, pageWidth - marginX, pageHeight - 52, 16, true, titleRgb);
-  drawRightText(`Order #${data.orderId}`, pageWidth - marginX, pageHeight - 69, 11, true, [0.07, 0.09, 0.15]);
-  drawRule(pageHeight - 82, [0.07, 0.09, 0.15], 1.8);
+  // Top dual-color brand strip (72% primary + 28% accent — matching ORDER_DOCUMENT_TEMPLATE)
+  const stripPrimaryW = contentWidth * 0.72;
+  drawRect(marginX, pageHeight - 30, stripPrimaryW, 5, brandPrimary);
+  drawRect(marginX + stripPrimaryW, pageHeight - 30, contentWidth - stripPrimaryW, 5, brandAccent);
 
-  // Two side-by-side rounded-style light cards (Billed To / Order Details)
+  // Clean white header with branded primary bottom border
+  if (!data.isWhitelabeled) {
+    drawText("SOKO", marginX, pageHeight - 44, 8, true, SOKO_BLUE);
+    drawText("JUNCTION", marginX + 25, pageHeight - 44, 8, true, SOKO_ORANGE);
+  }
+  drawText(data.shopName, marginX, pageHeight - 62, 19, true, brandPrimary);
+  drawRightText(docTitle, pageWidth - marginX, pageHeight - 54, 16, true, titleRgb);
+  drawRightText(`Order #${data.orderId}`, pageWidth - marginX, pageHeight - 71, 11, true, [0.07, 0.09, 0.15]);
+  drawRule(pageHeight - 84, brandPrimary, 1.8);
+
+  // Two side-by-side light cards with branded top borders (Billed To / Order Details)
   const cardTop = pageHeight - 98;
   const cardHeight = 104;
   const cardGap = 14;
   const cardW = (contentWidth - cardGap) / 2;
   drawBorderedRect(marginX, cardTop - cardHeight, cardW, cardHeight, [0.98, 0.98, 0.98], [0.9, 0.91, 0.92]);
   drawBorderedRect(marginX + cardW + cardGap, cardTop - cardHeight, cardW, cardHeight, [0.98, 0.98, 0.98], [0.9, 0.91, 0.92]);
+  drawRect(marginX, cardTop - 3, cardW, 3, brandPrimary);
+  drawRect(marginX + cardW + cardGap, cardTop - 3, cardW, 3, brandAccent);
 
   const leftCardX = marginX + 12;
   const rightCardX = marginX + cardW + cardGap + 12;
   let y = cardTop - 18;
 
-  drawText("BILLED TO", leftCardX, y, 8.5, true, [0.61, 0.64, 0.69]);
-  drawText("ORDER DETAILS", rightCardX, y, 8.5, true, [0.61, 0.64, 0.69]);
+  drawText("BILLED TO", leftCardX, y, 8.5, true, brandPrimary);
+  drawText("ORDER DETAILS", rightCardX, y, 8.5, true, brandPrimary);
   y -= 15;
 
   const formattedDate = new Date().toLocaleDateString("en-KE", {
@@ -199,8 +232,9 @@ export const buildFallbackReceiptPdfBlob = (data: FallbackReceiptData): Blob => 
 
   y = cardTop - cardHeight - 24;
 
-  // Table header bar (matching #111827 dark header in ORDER_DOCUMENT_TEMPLATE)
-  drawRect(marginX, y - 6, contentWidth, 22, [0.07, 0.09, 0.15]);
+  // Table header bar (matching branded primary header + accent bottom rule)
+  drawRect(marginX, y - 6, contentWidth, 22, brandPrimary);
+  drawRect(marginX, y - 8, contentWidth, 2, brandAccent);
   drawText("ITEM DESCRIPTION", marginX + 8, y + 1, 8.5, true, [1, 1, 1]);
   drawRightText("QTY", marginX + 320, y + 1, 8.5, true, [1, 1, 1]);
   drawRightText("UNIT PRICE", marginX + 410, y + 1, 8.5, true, [1, 1, 1]);
@@ -257,7 +291,7 @@ export const buildFallbackReceiptPdfBlob = (data: FallbackReceiptData): Blob => 
   drawTotalRow("Delivery Fee", data.deliveryFee > 0 ? `Kes ${data.deliveryFee.toLocaleString()}` : "FREE");
   drawRule(y + 6, [0.8, 0.83, 0.88], 0.8);
   y -= 4;
-  drawTotalRow("Order Total", `Kes ${data.orderTotal.toLocaleString()}`, true, [0.11, 0.15, 0.35], 11.5);
+  drawTotalRow("Order Total", `Kes ${data.orderTotal.toLocaleString()}`, true, brandPrimary, 11.5);
   drawTotalRow("Amount Paid", `Kes ${data.amountPaid.toLocaleString()}`, true, [0.06, 0.55, 0.32], 10.5);
   drawTotalRow("Balance Remaining", `Kes ${data.balance.toLocaleString()}`, false, [0.35, 0.4, 0.5], 10);
 
@@ -269,9 +303,11 @@ export const buildFallbackReceiptPdfBlob = (data: FallbackReceiptData): Blob => 
     52,
     9.5,
     true,
-    [0.11, 0.15, 0.35]
+    brandPrimary
   );
-  drawRightText("Powered by SokoJunction", pageWidth - marginX, 52, 8.5, false, [0.45, 0.5, 0.58]);
+  if (!data.isWhitelabeled) {
+    drawRightText("Powered by SokoJunction", pageWidth - marginX, 52, 8.5, true, SOKO_ORANGE);
+  }
 
   const streamContent = ops.join("\n");
   const encoder = new TextEncoder();

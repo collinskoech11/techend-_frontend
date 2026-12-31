@@ -23,6 +23,7 @@ import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import React, { Suspense } from "react";
 import Cookies from "js-cookie";
+import { saveShopAuthSession } from "@/utils/authTokens";
 import { useUserLoginMutation, useUserRegistrationMutation, useGetCompanyQuery } from "@/Api/services";
 import { z } from "zod";
 import toast from "react-hot-toast";
@@ -202,9 +203,7 @@ export default function CompanyOnboarding() {
       const response = await login({ body: loginData });
       if (response.data) {
         const { access, refresh, user } = response.data;
-        Cookies.set("access", access, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("refresh", refresh, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("username", user.username, { expires: 7, secure: false, sameSite: "Strict" });
+        saveShopAuthSession({ access, refresh, user });
         setAuthToken(access);
         setUser(user.username);
         toast.success("Welcome back! Login successful.");
@@ -224,9 +223,7 @@ export default function CompanyOnboarding() {
       const response = await register({ body: registerData });
       if (response.data) {
         const { access, refresh, user } = response.data;
-        Cookies.set("access", access, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("refresh", refresh, { expires: 7, secure: false, sameSite: "Strict" });
-        Cookies.set("username", user.username, { expires: 7, secure: false, sameSite: "Strict" });
+        saveShopAuthSession({ access, refresh, user });
         setAuthToken(access);
         setUser(user.username);
         toast.success("Account created successfully!");
